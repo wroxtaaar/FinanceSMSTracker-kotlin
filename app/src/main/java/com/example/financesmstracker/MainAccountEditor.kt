@@ -192,7 +192,7 @@ private fun MainActivity.renderCardSummary(
         usage = if (shared) {
             "${formatMinor(combined)} of ${formatMinor(limitMinor)} shared ($groupPercent%)"
         } else {
-            "${formatMinor(own)} of ${formatMinor(limitMinor)} used ($ownPercent%)"
+            "${formatMinor(own)} of ${formatMinor(limitMinor)} ($ownPercent%)"
         }
     }
 

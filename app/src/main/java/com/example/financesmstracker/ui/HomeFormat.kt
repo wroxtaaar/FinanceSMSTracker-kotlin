@@ -165,10 +165,10 @@ object HomeFormat {
 
     /**
      * The usage line for a card whose available limit was typed in, with the share used as well:
-     * "₹1,61,863.65 available of ₹2,06,000.00 (22% used)". [shared] marks one limit used by several cards.
+     * "₹1,61,863.65 available of ₹2,06,000.00 (22%)". [shared] marks one limit used by several cards.
      */
     fun availableUsageLine(availableText: String, limitText: String, usedPercent: Int, shared: Boolean = false): String =
-        "$availableText available of $limitText (" + (if (shared) "shared · " else "") + "$usedPercent% used)"
+        "$availableText available of $limitText (" + (if (shared) "shared · " else "") + "$usedPercent%)"
 
     /** Share of the limit in use, 0..100 (rounded); 0 when no limit is set. A credit balance counts as 0. */
     fun utilisationPercent(outstandingMinor: Long, limitMinor: Long): Int =

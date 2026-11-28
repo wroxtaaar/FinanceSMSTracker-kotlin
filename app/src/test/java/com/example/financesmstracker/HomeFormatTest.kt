@@ -84,11 +84,11 @@ class HomeFormatTest {
     @Test
     fun availableLimitLineAlsoShowsThePercentUsed() {
         assertEquals(
-            "₹1,61,863.65 available of ₹2,06,000.00 (22% used)",
+            "₹1,61,863.65 available of ₹2,06,000.00 (22%)",
             HomeFormat.availableUsageLine("₹1,61,863.65", "₹2,06,000.00", 22)
         )
         assertEquals(
-            "₹3,54,734.68 available of ₹3,80,000.00 (shared · 7% used)",
+            "₹3,54,734.68 available of ₹3,80,000.00 (shared · 7%)",
             HomeFormat.availableUsageLine("₹3,54,734.68", "₹3,80,000.00", 7, shared = true)
         )
     }
