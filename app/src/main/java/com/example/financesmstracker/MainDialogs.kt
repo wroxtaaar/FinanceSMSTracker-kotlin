@@ -49,7 +49,12 @@ internal fun MainActivity.caption(text: String): TextView = TextView(this).apply
 }
 
 /** A bottom sheet with a title, a scrolling body and Cancel / Save buttons; replaces the centred form dialogs. */
-internal class FormSheet(val dialog: BottomSheetDialog, val positive: MaterialButton) {
+internal class FormSheet(
+    val dialog: BottomSheetDialog,
+    val positive: MaterialButton,
+    val titleView: TextView? = null,
+    val neutral: MaterialButton? = null
+) {
     var positiveEnabled: Boolean
         get() = positive.isEnabled
         set(value) { positive.isEnabled = value }
@@ -69,12 +74,13 @@ internal fun MainActivity.formSheet(
     val dialog = BottomSheetDialog(this)
     val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     root.addView(BottomSheetDragHandleView(this))
-    root.addView(TextView(this).apply {
+    val titleView = TextView(this).apply {
         text = title
         textSize = 20f
         setTypeface(typeface, Typeface.BOLD)
         setPadding(dp(20), dp(4), dp(20), dp(if (subtitle == null) 8 else 2))
-    })
+    }
+    root.addView(titleView)
     if (subtitle != null) {
         root.addView(caption(subtitle).apply {
             textSize = 13f
@@ -89,15 +95,17 @@ internal fun MainActivity.formSheet(
         text = "Cancel"
         setOnClickListener { dialog.dismiss() }
     }
+    var neutralButton: MaterialButton? = null
     root.addView(LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(12), dp(8), dp(20), dp(12))
         if (neutralText != null) {
-            addView(MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+            neutralButton = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
                 text = neutralText
                 setOnClickListener { onNeutral?.invoke() }
-            })
+            }
+            addView(neutralButton)
         }
         addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
         addView(cancel)
@@ -109,7 +117,7 @@ internal fun MainActivity.formSheet(
     dialog.behavior.skipCollapsed = true
     dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 
-    val sheet = FormSheet(dialog, positive)
+    val sheet = FormSheet(dialog, positive, titleView, neutralButton)
     positive.setOnClickListener { onPositive(sheet) }
     dialog.show()
     return sheet

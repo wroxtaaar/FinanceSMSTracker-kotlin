@@ -332,7 +332,7 @@ internal fun MainActivity.showTransactionDetailDialog(tx: Transaction) {
 
     setupForeignAmountSection(dialogView, tx)
     setupSalaryShareSection(dialogView, tx)
-    setupExpenseButtons(dialogView, tx)
+    setupExpenseButtons(dialogView, tx) { dialog.dismiss() } // adding to Expense also closes this screen
 
     // Header: who, when, and a few chips. The raw fields sit behind "More details".
     dialogView.findViewById<TextView>(R.id.detailCategoryIcon).showCategoryBadge(tx.category)

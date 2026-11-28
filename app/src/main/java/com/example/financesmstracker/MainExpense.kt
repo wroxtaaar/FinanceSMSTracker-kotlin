@@ -62,7 +62,7 @@ internal fun MainActivity.setupExpenseSelection() {
 }
 
 /** "Add to Expense" / "Skip" buttons on a single transaction. Hidden unless the server says it can be added. */
-internal fun MainActivity.setupExpenseButtons(dialogView: View, tx: Transaction) {
+internal fun MainActivity.setupExpenseButtons(dialogView: View, tx: Transaction, onDone: () -> Unit = {}) {
     if (tx.transactionType == TransactionType.CREDIT) return
     val add = dialogView.findViewById<Button>(R.id.buttonAddToExpense)
     val skip = dialogView.findViewById<Button>(R.id.buttonExpenseHandled)
@@ -92,48 +92,25 @@ internal fun MainActivity.setupExpenseButtons(dialogView: View, tx: Transaction)
         }
     }
 
-    add.setOnClickListener { showAddToExpenseDialog(listOf(tx)) }
+    add.setOnClickListener { showAddToExpenseDialog(listOf(tx), onDone) }
     oracleExecutor.execute {
         val link = FinanceSyncClient(this@setupExpenseButtons).fetchExpenseLink(id).getOrNull()
         runOnUiThread { link?.let { render(it) } }
     }
 }
 
-/** Asks the user what was bought, then adds one Expense expense for all [txs] (their total). */
-internal fun MainActivity.showAddToExpenseDialog(txs: List<Transaction>) {
+/**
+ * Opens the "Add to Expense" sheet at once, so the description can be typed straight away. The groups, the
+ * people and any existing link are fetched in the background; Add is enabled when they arrive.
+ * [onDone] runs after a successful add, update or remove (the transaction screen uses it to close itself).
+ */
+internal fun MainActivity.showAddToExpenseDialog(txs: List<Transaction>, onDone: () -> Unit = {}) {
     if (txs.any { it.transactionType == TransactionType.CREDIT }) {
         Toast.makeText(this, "Only expenses can be added to Expense", Toast.LENGTH_SHORT).show()
         return
     }
     if (!beginAction("add-to-expense")) return
     val ids = txs.map { oracleIdOf(it) }
-    oracleExecutor.execute {
-        val client = FinanceSyncClient(this@showAddToExpenseDialog)
-        val options = client.fetchExpenseOptions()
-        val link = if (ids.size == 1) client.fetchExpenseLink(ids[0]).getOrNull() else null
-        runOnUiThread {
-            endAction("add-to-expense")
-            options.onSuccess { opts -> buildExpenseDialog(txs, ids, opts, link) }
-                .onFailure {
-                    Toast.makeText(
-                        this@showAddToExpenseDialog, "Expense unavailable: " + friendlyExpenseError(it), Toast.LENGTH_LONG
-                    ).show()
-                }
-        }
-    }
-}
-
-private fun MainActivity.buildExpenseDialog(
-    txs: List<Transaction>,
-    ids: List<String>,
-    opts: ExpenseOptions,
-    link: ExpenseLink?
-) {
-    val users = opts.people.filter { it.isUser }.ifEmpty { opts.people }
-    if (users.isEmpty()) {
-        Toast.makeText(this, "The Expense app has no people yet. Open it once.", Toast.LENGTH_LONG).show()
-        return
-    }
     val prefs = getSharedPreferences(EXPENSE_PREFS, android.content.Context.MODE_PRIVATE)
     val pad = (16 * resources.displayMetrics.density).toInt()
     val box = LinearLayout(this).apply {
@@ -152,83 +129,145 @@ private fun MainActivity.buildExpenseDialog(
     })
 
     val items = EditText(this).apply {
-        hint = "What was bought, one per line (e.g. 20 ka adrak)"
+        hint = "Description"
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         minLines = 4
         gravity = Gravity.TOP or Gravity.START
-        setText(link?.description.orEmpty())
     }
     box.addView(items)
 
-    val groupSpinner = Spinner(this).apply {
-        adapter = ArrayAdapter(
-            this@buildExpenseDialog, android.R.layout.simple_spinner_dropdown_item,
-            listOf("No group") + opts.groups.map { it.name }
-        )
+    // Shown while the groups and people load in the background; turns into an error with a retry if that fails.
+    val status = TextView(this).apply {
+        text = "Connecting to Expense…"
+        textSize = 12f
+        alpha = 0.7f
+        setPadding(0, pad / 2, 0, 0)
     }
-    val payerSpinner = Spinner(this).apply {
-        adapter = ArrayAdapter(
-            this@buildExpenseDialog, android.R.layout.simple_spinner_dropdown_item, users.map { it.name.ifBlank { "Someone" } }
-        )
-    }
-    val wantedGroup = link?.groupId ?: prefs.getString(KEY_LAST_GROUP, null)
-    val groupIndex = opts.groups.indexOfFirst { it.id == wantedGroup }
-    groupSpinner.setSelection(if (groupIndex >= 0) groupIndex + 1 else 0)
-    val wantedPayer = link?.payerId ?: prefs.getString(KEY_LAST_PAYER, null)
-    payerSpinner.setSelection(users.indexOfFirst { it.id == wantedPayer }.coerceAtLeast(0))
+    box.addView(status)
 
+    fun loadingAdapter() = ArrayAdapter(
+        this, android.R.layout.simple_spinner_dropdown_item, listOf("Loading…")
+    )
+    val groupSpinner = Spinner(this).apply { adapter = loadingAdapter(); isEnabled = false }
+    val payerSpinner = Spinner(this).apply { adapter = loadingAdapter(); isEnabled = false }
     fun label(text: String) = TextView(this).apply { this.text = text; setPadding(0, pad / 2, 0, 0) }
     box.addView(label("Group")); box.addView(groupSpinner)
     box.addView(label("Paid by")); box.addView(payerSpinner)
 
-    val linked = link?.linked == true
-    formSheet(
-        title = if (linked) "Update in Expense" else "Add to Expense",
+    var options: ExpenseOptions? = null
+    var users: List<com.example.financesmstracker.integration.ExpensePerson> = emptyList()
+    lateinit var sheet: FormSheet
+
+    sheet = formSheet(
+        title = "Add to Expense",
         body = androidx.core.widget.NestedScrollView(this).apply { addView(box) },
-        positiveText = if (linked) "Update" else "Add",
-        neutralText = if (linked) "Remove" else null,
+        positiveText = "Add",
+        neutralText = "Remove",
         onNeutral = {
             oracleExecutor.execute {
-                val result = FinanceSyncClient(this@buildExpenseDialog).removeFromExpense(ids[0])
+                val result = FinanceSyncClient(this@showAddToExpenseDialog).removeFromExpense(ids[0])
                 runOnUiThread {
                     result.onSuccess {
-                        Toast.makeText(this@buildExpenseDialog, "Removed from Expense", Toast.LENGTH_SHORT).show()
-                        currentExpenseSheet?.dismiss()
+                        Toast.makeText(this@showAddToExpenseDialog, "Removed from Expense", Toast.LENGTH_SHORT).show()
+                        sheet.dismiss()
+                        onDone()
                     }.onFailure {
                         Toast.makeText(
-                            this@buildExpenseDialog, "Could not remove: " + friendlyExpenseError(it), Toast.LENGTH_LONG
+                            this@showAddToExpenseDialog, "Could not remove: " + friendlyExpenseError(it), Toast.LENGTH_LONG
                         ).show()
                     }
                 }
             }
         }
-    ) { sheet ->
-        currentExpenseSheet = sheet
+    ) { s ->
+        val opts = options ?: return@formSheet
         val group = opts.groups.getOrNull(groupSpinner.selectedItemPosition - 1)
         val payer = users[payerSpinner.selectedItemPosition]
         val text = items.text.toString()
-        sheet.positiveEnabled = false
+        s.positiveEnabled = false
         oracleExecutor.execute {
-            val result = FinanceSyncClient(this@buildExpenseDialog).addToExpense(ids, text, group?.id, payer.id)
+            val result = FinanceSyncClient(this@showAddToExpenseDialog).addToExpense(ids, text, group?.id, payer.id)
             runOnUiThread {
-                sheet.positiveEnabled = true
+                s.positiveEnabled = true
                 result.onSuccess {
                     prefs.edit().putString(KEY_LAST_GROUP, group?.id).putString(KEY_LAST_PAYER, payer.id).apply()
-                    Toast.makeText(this@buildExpenseDialog, "Added to Expense", Toast.LENGTH_SHORT).show()
-                    sheet.dismiss()
+                    Toast.makeText(this@showAddToExpenseDialog, "Added to Expense", Toast.LENGTH_SHORT).show()
+                    s.dismiss()
                     adapter.clearSelection()
+                    onDone() // the transaction screen behind this sheet closes too
                 }.onFailure {
                     Toast.makeText(
-                        this@buildExpenseDialog, "Could not add: " + friendlyExpenseError(it), Toast.LENGTH_LONG
+                        this@showAddToExpenseDialog, "Could not add: " + friendlyExpenseError(it), Toast.LENGTH_LONG
                     ).show()
                 }
             }
         }
-    }.also { currentExpenseSheet = it }
+    }
+    sheet.positiveEnabled = false // until the groups and people are here
+    sheet.neutral?.visibility = View.GONE // only for a transaction that is already in Expense
+    sheet.dialog.setOnDismissListener { endAction("add-to-expense") }
+
+    fun applyLoaded(opts: ExpenseOptions, link: ExpenseLink?) {
+        val people = opts.people.filter { it.isUser }.ifEmpty { opts.people }
+        if (people.isEmpty()) {
+            status.text = "The Expense app has no people yet. Open it once."
+            return
+        }
+        options = opts
+        users = people
+        groupSpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item, listOf("No group") + opts.groups.map { it.name }
+        )
+        payerSpinner.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item, people.map { it.name.ifBlank { "Someone" } }
+        )
+        val wantedGroup = link?.groupId ?: prefs.getString(KEY_LAST_GROUP, null)
+        val groupIndex = opts.groups.indexOfFirst { it.id == wantedGroup }
+        groupSpinner.setSelection(if (groupIndex >= 0) groupIndex + 1 else 0)
+        val wantedPayer = link?.payerId ?: prefs.getString(KEY_LAST_PAYER, null)
+        payerSpinner.setSelection(people.indexOfFirst { it.id == wantedPayer }.coerceAtLeast(0))
+        groupSpinner.isEnabled = true
+        payerSpinner.isEnabled = true
+
+        if (link?.linked == true) { // already in Expense: this becomes an edit
+            sheet.titleView?.text = "Update in Expense"
+            sheet.positive.text = "Update"
+            sheet.neutral?.visibility = View.VISIBLE
+            // Never overwrite what has already been typed while this was loading.
+            if (items.text.isNullOrBlank() && !link.description.isNullOrBlank()) {
+                items.setText(link.description)
+                items.setSelection(items.text.length)
+            }
+        }
+        status.visibility = View.GONE
+        sheet.positiveEnabled = true
+    }
+
+    fun load() {
+        status.text = "Connecting to Expense…"
+        status.alpha = 0.7f
+        status.setOnClickListener(null)
+        val client = FinanceSyncClient(this)
+        Thread {
+            // Both questions go out together, so the wait is the slower one, not the sum.
+            val linkBox = java.util.concurrent.atomic.AtomicReference<ExpenseLink?>(null)
+            val linkThread = if (ids.size == 1) {
+                Thread { linkBox.set(client.fetchExpenseLink(ids[0]).getOrNull()) }.also { it.start() }
+            } else null
+            val result = client.fetchExpenseOptions()
+            linkThread?.join()
+            runOnUiThread {
+                if (!sheet.dialog.isShowing) return@runOnUiThread // closed while loading
+                result.onSuccess { applyLoaded(it, linkBox.get()) }.onFailure {
+                    status.text = "Could not reach Expense: " + friendlyExpenseError(it) + ". Tap to retry."
+                    status.alpha = 1f
+                    status.setOnClickListener { load() }
+                }
+            }
+        }.start()
+    }
+    load()
 }
-
-private var currentExpenseSheet: FormSheet? = null
-
 
 /** A floating rounded bar in the current theme's surface colours instead of the old fixed purple strip. */
 private fun MainActivity.styleSelectionBar(bar: View, count: TextView) {
