@@ -179,7 +179,7 @@ private fun MainActivity.renderCardSummary(
             progress = usedPercent
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8))
         })
-        usage = "${formatMinor(available)} available of ${formatMinor(limitMinor)}" + if (shared) " (shared)" else ""
+        usage = HomeFormat.availableUsageLine(formatMinor(available), formatMinor(limitMinor), usedPercent, shared)
     } else if (limitMinor > 0) {
         val ownPercent = HomeFormat.utilisationPercent(own, limitMinor)
         val groupPercent = HomeFormat.utilisationPercent(combined, limitMinor)
