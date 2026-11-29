@@ -242,6 +242,16 @@ def _explicit_transaction_direction(subject, text, bank):
         r"(?i)\bdebited\s+by\s+(?:INR|Rs\\.?|₹)",
     )
 
+    # IndusInd card alerts never say "debited" or "spent": "The transaction on your IndusInd Bank Credit Card
+    # ending 3526 for INR 47,508.00 on 29-11-2026 02:50:44 pm at <merchant> is Approved." An approved card
+    # transaction on a credit card is a spend. ("Approved" is required, so declined ones stay rejected.)
+    if re.search(
+        r"(?i)\btransaction\s+on\s+your\s+.{0,40}?credit\s+card\s+ending\s+(?:in\s+)?\d{4}\s+for\s+"
+        r"(?:INR|Rs\.?|\u20b9)\s*[0-9][0-9,]*(?:\.\d{1,2})?.{0,120}?\bis\s+approved\b",
+        body_text,
+    ):
+        return "DEBIT"
+
     if any(re.search(pattern, subject_and_body) for pattern in credit_patterns):
         return "CREDIT"
     if any(re.search(pattern, subject_and_body) for pattern in debit_patterns):
@@ -287,6 +297,18 @@ def _merchant_or_payee(combined):
     )
     if card_merchant:
         value = card_merchant.group(1).strip(" \t\r\n.,;:-")
+        if value:
+            return value
+
+    # IndusInd card alerts: "... on 29-11-2026 02:50:44 pm at Cleartrip Private L is Approved."
+    # (the bank itself cuts the merchant name short).
+    indusind_merchant = re.search(
+        r"(?i)\bon\s+\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?)?"
+        r"\s+at\s+(.+?)\s+is\s+approved\b",
+        normalized,
+    )
+    if indusind_merchant:
+        value = indusind_merchant.group(1).strip(" \t\r\n.,;:-")
         if value:
             return value
 

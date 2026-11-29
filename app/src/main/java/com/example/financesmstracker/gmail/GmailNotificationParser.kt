@@ -74,6 +74,18 @@ object GmailNotificationParser {
     private val explicitDebitRegex = Regex(
         """(?i)\b(?:was|has been|is|is being)?\s*debited\b|\b(?:spent|purchased|purchase|charged|paid|withdrawn)\b|\bused\s+for\s+(?:a\s+)?(?:transaction|purchase)\b"""
     )
+    // IndusInd card alerts never say "debited" or "spent": "The transaction on your IndusInd Bank Credit Card
+    // ending 3526 for INR 47,508.00 on 29-11-2026 02:50:44 pm at Cleartrip Private L is Approved."
+    // An approved card transaction is a spend. "Approved" must be in the notification, and a declined or
+    // failed one is never read as a spend.
+    private val cardTransactionLineRegex = Regex(
+        """(?i)\btransaction\s+on\s+your\s+.{0,40}?credit\s+card\s+ending\s+(?:in\s+)?\d{4}\s+for\s+(?:INR|Rs\.?|₹)\s*[0-9]"""
+    )
+    private val approvedRegex = Regex("""(?i)\bapproved\b""")
+    private val notCompletedRegex = Regex("""(?i)declin|\bfail|unsuccess|reject|not\s+approved""")
+    private val indusindMerchantRegex = Regex(
+        """(?i)\bon\s+\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?)?\s+at\s+(.+?)(?=\s+is\s+approved\b|[.…]|$)"""
+    )
     private val explicitCreditRegex = Regex(
         """(?i)\b(?:was|has been|is|is being)?\s*credited\b|\b(?:received|deposited)\b"""
     )
@@ -121,7 +133,10 @@ object GmailNotificationParser {
         // Direction is determined from the transaction line, never from the
         // entire notification. This prevents a bank-account credit from being
         // changed into a debit merely because the Gmail footer says "credit card".
-        val hasDebit = explicitDebitRegex.containsMatchIn(lowerLine)
+        val approvedCardSpend = cardTransactionLineRegex.containsMatchIn(lowerLine) &&
+            approvedRegex.containsMatchIn(haystack) &&
+            !notCompletedRegex.containsMatchIn(haystack)
+        val hasDebit = explicitDebitRegex.containsMatchIn(lowerLine) || approvedCardSpend
         val hasCredit = explicitCreditRegex.containsMatchIn(lowerLine)
         val direction = when {
             hasDebit && !hasCredit -> TransactionType.DEBIT
@@ -171,6 +186,7 @@ object GmailNotificationParser {
             parenthesizedNameRegex.find(line)?.groupValues?.getOrNull(1)?.trim()
         } else {
             cardMerchantRegex.find(line)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+                ?: indusindMerchantRegex.find(line)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
         }
 
         val isCreditCard = Regex(

@@ -190,4 +190,55 @@ class GmailNotificationParserTest {
         )
         assertNull(result)
     }
+
+    @Test
+    fun parsesTheIndusindApprovedCardTransactionAlert() {
+        val result = GmailNotificationParser.parse(
+            "Transaction Alert - IndusInd Bank Credit Card",
+            "The transaction on your IndusInd Bank Credit Card ending 3526 for INR 47,508.00 on 29-11-2026 02:50:44 pm at Cleartrip Private L is Approved. Available Limit: INR 12,492.06.",
+            null,
+            null
+        )
+
+        assertNotNull(result)
+        assertEquals(4_750_800L, result!!.amountPaise) // the spend, not the available limit
+        assertEquals(TransactionType.DEBIT, result.transactionType)
+        assertEquals(AccountType.CREDIT_CARD, result.accountType)
+        assertEquals(PaymentMethod.CARD, result.paymentMethod)
+        assertEquals("INDUSIND", result.bank)
+        assertEquals("3526", result.accountLastFour)
+        assertEquals("Cleartrip Private L", result.merchantName)
+    }
+
+    @Test
+    fun indusindAlertsThatAreDeclinedOrNotApprovedAreNotSpends() {
+        val declined = GmailNotificationParser.parse(
+            "Transaction Alert - IndusInd Bank Credit Card",
+            "The transaction on your IndusInd Bank Credit Card ending 3526 for INR 47,508.00 on 29-11-2026 02:50:44 pm at Cleartrip Private L is Declined.",
+            null,
+            null
+        )
+        assertNull(declined)
+
+        val noOutcome = GmailNotificationParser.parse(
+            "Transaction Alert - IndusInd Bank Credit Card",
+            "The transaction on your IndusInd Bank Credit Card ending 3526 for INR 47,508.00 on 29-11-2026 02:50:44 pm at Cleartrip Private L",
+            null,
+            null
+        )
+        assertNull(noOutcome)
+    }
+
+    @Test
+    fun theFullIndusindTextInTheExpandedNotificationAlsoWorksWhenTheShortLineIsCutOff() {
+        val result = GmailNotificationParser.parse(
+            "Transaction Alert - IndusInd Bank Credit Card",
+            "The transaction on your IndusInd Bank Credit Card ending 3526 for INR 47,508.00 on 29-11-2026 02:50:44 pm at Cleartrip Pri…",
+            "The transaction on your IndusInd Bank Credit Card ending 3526 for INR 47,508.00 on 29-11-2026 02:50:44 pm at Cleartrip Private L is Approved. Available Limit: INR 12,492.06.",
+            null
+        )
+        assertNotNull(result)
+        assertEquals(TransactionType.DEBIT, result!!.transactionType)
+        assertEquals(4_750_800L, result.amountPaise)
+    }
 }

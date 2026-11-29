@@ -652,3 +652,44 @@ def test_icici_8001_statement_email_reads_total_and_full_card():
     assert bill["amountMinor"] == 306449
     assert bill["bank"] == "ICICI"
     assert bill["accountLast4"] == "8001"
+
+
+INDUSIND_ALERT_BODY = (
+    "The transaction on your IndusInd Bank Credit Card ending 3526 for INR 47,508.00 on 29-11-2026 02:50:44 pm "
+    "at Cleartrip Private L is Approved. Available Limit: INR 12,492.06.\n\n"
+    "In case you have not authorized this transaction, you can block your Credit Card instantly by sending SMS "
+    "BLOCK 3526 to 5676757 from your registered mobile number. Please call 18602677777 for further queries.\n\n"
+    "Warm regards, IndusInd Bank\nTake Full Control of your Credit Card with IndusInd Bank Mobile Banking App - "
+    "INDIE Download Now. Redeem Reward Points and avail offers on www.indusmoments.com Visit Now. Convert to EMI* "
+    "Convert your transactions to EMI now with IndusInd Bank Mobile Banking App - INDIE Convert Now.\n"
+    "This is an auto generated email, please do not reply to this email.\nT&C Apply*: EMI conversion is subject "
+    "to eligibility."
+)
+
+
+def _indusind_message(message_id, body=INDUSIND_ALERT_BODY):
+    message = _message(message_id, body, subject="Transaction Alert - IndusInd Bank Credit Card")
+    message["payload"]["headers"][1]["value"] = "IndusInd Bank <transactionalert@indusind.com>"
+    return message
+
+
+def test_gmail_parser_reads_the_indusind_card_transaction_alert():
+    parsed = parse_bank_email(_indusind_message("indusind-1"))
+    assert parsed is not None
+    transaction, evidence = parsed
+    assert transaction.amountMinor == 4_750_800  # the spend, not the 12,492.06 available limit
+    assert transaction.type == "DEBIT"
+    assert transaction.bank == "INDUSIND"
+    assert transaction.accountType == "CREDIT_CARD"
+    assert transaction.paymentMethod == "CARD"
+    assert transaction.accountLast4 == "3526"
+    assert transaction.merchantOrPayee == "Cleartrip Private L"
+    assert evidence.sourceType == "GMAIL" and evidence.direction == "DEBIT"
+
+
+def test_gmail_parser_ignores_indusind_alerts_that_are_not_approved_spends():
+    declined = INDUSIND_ALERT_BODY.replace("is Approved", "is Declined")
+    assert parse_bank_email(_indusind_message("indusind-declined", declined)) is None
+    # Without the word "Approved" there is no completed spend to book.
+    unknown = INDUSIND_ALERT_BODY.replace("is Approved", "is being processed")
+    assert parse_bank_email(_indusind_message("indusind-unknown", unknown)) is None
