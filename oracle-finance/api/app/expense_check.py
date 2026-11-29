@@ -432,6 +432,20 @@ def link_info(transaction_id, currency="INR"):
     return out
 
 
+def linked_ids(transaction_ids):
+    """Which of these transactions are already in Expense. Answers with the ids it was asked about, after
+    resolving duplicates (an id the phone knows may be a copy of another row)."""
+    out = []
+    with connection() as conn:
+        for tid in transaction_ids:
+            row = _resolve_transaction_row(conn, tid)
+            if not row:
+                continue
+            if conn.execute("SELECT 1 FROM expense_links WHERE transaction_id=? LIMIT 1", (row["id"],)).fetchone():
+                out.append(tid)
+    return out
+
+
 def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None):
     """One Expense expense for one or more ledger rows (their sum). Re-adding the same rows updates it."""
     if isinstance(transaction_ids, str):

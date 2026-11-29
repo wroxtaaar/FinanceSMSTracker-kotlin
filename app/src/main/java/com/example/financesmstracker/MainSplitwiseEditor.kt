@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import com.example.financesmstracker.integration.FinanceSyncClient
 import com.example.financesmstracker.integration.ExpenseCheckText
+import com.example.financesmstracker.ui.HomeFormat
 import com.example.financesmstracker.integration.SplitwiseChangesText
 import java.util.Locale
 
@@ -261,8 +262,10 @@ internal fun MainActivity.syncSplitwiseFromExpense(personId: String, onDone: () 
             MaterialAlertDialogBuilder(this@syncSplitwiseFromExpense)
                 .setTitle("Sync Splitwise total")
                 .setMessage(
-                    "Home Splitwise total: ${formatMinor(old)}\nExpense app (${person.name.ifBlank { "this account" }}): ${formatMinor(new)}\n\n" +
-                        "Only this app changes. Nothing is written to the Expense app."
+                    "Home Splitwise total: ${formatMinor(old)}\n" +
+                        "Expense app (${person.name.ifBlank { "this account" }}): ${formatMinor(new)}\n" +
+                        (HomeFormat.differenceLine(old, new) { formatMinor(it) }?.let { it + "\n" } ?: "") +
+                        "\nOnly this app changes. Nothing is written to the Expense app."
                 )
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Set to ${formatMinor(new)}") { _, _ ->

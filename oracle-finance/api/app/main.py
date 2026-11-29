@@ -18,6 +18,7 @@ from .expense_check import (
     refresh_balances as expense_refresh_balances,
     remove_expense as expense_remove_expense,
     warm as expense_warm,
+    linked_ids as expense_linked_ids,
 )
 from .splitwise import (
     create_for_transaction,
@@ -278,6 +279,9 @@ def summary(currency:str="INR",x_sync_token:str=Header(default="")):
 class ExpenseAddRequest(BaseModel):
     transactionIds:list[str]; description:str=""; groupId:Optional[str]=None; payerId:str
 
+class ExpenseLinkedRequest(BaseModel):
+    ids:list[str]
+
 class ExpenseRefRequest(BaseModel):
     transactionId:str; handled:bool=True
 
@@ -293,6 +297,12 @@ def _expense_call(fn,*args):
 @app.get("/api/v1/expense/options")
 def expense_options_api(x_sync_token:str=Header(default="")):
     require_token(x_sync_token); return _expense_call(expense_options)
+
+@app.post("/api/v1/expense/linked")
+def expense_linked_api(payload:ExpenseLinkedRequest,x_sync_token:str=Header(default="")):
+    """Which of these transactions are already in Expense (the phone uses it to say Update instead of Add)."""
+    require_token(x_sync_token)
+    return {"linked":expense_linked_ids(payload.ids[:200])}
 
 @app.get("/api/v1/expense/balances")
 def expense_balances_api(x_sync_token:str=Header(default="")):

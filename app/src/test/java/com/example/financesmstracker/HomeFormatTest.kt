@@ -92,4 +92,18 @@ class HomeFormatTest {
             HomeFormat.availableUsageLine("₹3,54,734.68", "₹3,80,000.00", 7, shared = true)
         )
     }
+
+    @Test
+    fun theSyncDialogNamesTheDifferenceAndWhichSideIsHigher() {
+        val money = { minor: Long -> "₹" + minor / 100 }
+        assertEquals(
+            "Difference: ₹47508 (the home total is higher)",
+            HomeFormat.differenceLine(24_877_100L, 20_126_300L, money)
+        )
+        assertEquals(
+            "Difference: ₹100 (the Expense app is higher)",
+            HomeFormat.differenceLine(1_000_000L, 1_010_000L, money)
+        )
+        assertNull(HomeFormat.differenceLine(5_000L, 5_000L, money))
+    }
 }

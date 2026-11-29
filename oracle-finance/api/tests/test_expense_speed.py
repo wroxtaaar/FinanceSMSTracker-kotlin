@@ -182,3 +182,13 @@ def test_unreachable_and_server_errors_are_marked_transient_wrong_choices_are_no
         S._http("GET", "https://x.example", {})
     assert e3.value.transient is False
     assert S.ExpenseError("That group no longer exists in Expense").transient is False
+
+
+def test_linked_ids_say_which_transactions_are_already_in_expense(net, tmp_path, monkeypatch):
+    _ledger_with_one_debit(tmp_path, monkeypatch)
+    S.options()
+    assert S.linked_ids(["sms:one", "sms:nope"]) == []
+    S.add_expense(["sms:one"], "chai", "g1", "a")
+    assert S.linked_ids(["sms:one", "sms:nope"]) == ["sms:one"]
+    S.remove_expense("sms:one")
+    assert S.linked_ids(["sms:one"]) == []

@@ -120,6 +120,17 @@ class FinanceSyncClient(
         }
     }
 
+    /** Which of these transactions are already in Expense (asked of the server, which also resolves duplicates). */
+    fun fetchExpenseLinked(ids: List<String>): Result<Set<String>> {
+        if (baseUrl.isBlank()) return Result.failure(IllegalStateException("Oracle URL is not configured"))
+        if (token.isBlank()) return Result.failure(IllegalStateException("Oracle sync token is not configured"))
+        val body = JSONObject().put("ids", org.json.JSONArray(ids)).toString()
+        return post("/api/v1/expense/linked", body).map { raw ->
+            val array = JSONObject(raw).optJSONArray("linked")
+            (0 until (array?.length() ?: 0)).map { array!!.getString(it) }.toSet()
+        }
+    }
+
     /** Reads the Expense app again right now (not the server's copy) and returns fresh balances. */
     fun refreshExpenseBalances(): Result<List<ExpenseBalancePerson>> {
         if (baseUrl.isBlank()) return Result.failure(IllegalStateException("Oracle URL is not configured"))

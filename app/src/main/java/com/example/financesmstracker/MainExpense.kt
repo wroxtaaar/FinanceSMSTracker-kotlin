@@ -17,6 +17,8 @@ import com.example.financesmstracker.integration.FinanceSyncBridge
 import com.example.financesmstracker.integration.FinanceSyncClient
 import com.example.financesmstracker.integration.OracleIds
 import com.example.financesmstracker.integration.ExpenseLink
+import com.example.financesmstracker.integration.ExpenseLinkedCache
+import com.example.financesmstracker.integration.ExpenseLinkedLogic
 import com.example.financesmstracker.integration.ExpensePendingLogic
 import com.example.financesmstracker.integration.ExpensePendingQueue
 import com.example.financesmstracker.integration.PendingExpense
@@ -48,11 +50,35 @@ internal fun MainActivity.setupExpenseSelection() {
         }
     }
     onBackPressedDispatcher.addCallback(this, backCallback)
+    val addButton = findViewById<Button>(R.id.selectionAddToExpense)
+    val lastChecked = HashMap<String, Long>()
+
+    // "Update in Expense" when what is selected is already there, "Add to Expense" otherwise. The phone's own
+    // memory answers at once; anything it does not know is asked of the server (at most once a minute each).
+    fun refreshAddLabel() {
+        val ids = adapter.selectedTransactions().map { oracleIdOf(it) }
+        if (ids.isEmpty()) return
+        val known = ExpenseLinkedCache.all(this)
+        addButton.text = ExpenseLinkedLogic.addButtonText(ExpenseLinkedLogic.allLinked(ids, known))
+        val now = System.currentTimeMillis()
+        val unknown = ids.filter { it !in known && now - (lastChecked[it] ?: 0L) > 60_000L }
+        if (unknown.isEmpty()) return
+        unknown.forEach { lastChecked[it] = now }
+        Thread {
+            FinanceSyncClient(this).fetchExpenseLinked(unknown).onSuccess { linked ->
+                ExpenseLinkedCache.markLinked(this, linked)
+                ExpenseLinkedCache.markUnlinked(this, unknown.filter { it !in linked })
+                runOnUiThread { refreshAddLabel() }
+            }
+        }.start()
+    }
+
     adapter.onSelectionChanged = { n ->
         backCallback.isEnabled = n > 0
         bar.visibility = if (n > 0) View.VISIBLE else View.GONE
         val total = adapter.selectedTransactions().sumOf { it.amountPaise.toLong() }
         count.text = "$n selected · ${rupees(total)}"
+        if (n > 0) refreshAddLabel()
     }
     findViewById<Button>(R.id.selectionAddToExpense).setOnClickListener {
         val chosen = adapter.selectedTransactions()
@@ -118,15 +144,16 @@ internal fun MainActivity.setupExpenseButtons(dialogView: View, tx: Transaction,
 
     fun render(link: ExpenseLink) {
         latest = link
+        if (link.linked) ExpenseLinkedCache.markLinked(this, listOf(id)) else ExpenseLinkedCache.markUnlinked(this, listOf(id))
         if (!link.configured || !link.eligible) return
         val job = ExpensePendingQueue.find(this, listOf(tx.id))
         add.visibility = View.VISIBLE
         add.text = when {
             job != null && job.failed -> "Not added · fix and retry"
-            job != null -> "Adding to Expense… · edit"
+            job != null -> "Adding to Expense… · update"
             !link.linked -> "Add to Expense"
-            link.together > 1 -> "In Expense with ${link.together - 1} other transaction(s) · edit"
-            else -> "In Expense · edit"
+            link.together > 1 -> "Update in Expense (with ${link.together - 1} other)"
+            else -> "Update in Expense"
         }
         skip.visibility = if (link.linked) View.GONE else View.VISIBLE
         skip.text = if (link.handled) "Skipped · tap to undo" else "Skip: already in Expense / not for Expense"
@@ -245,6 +272,7 @@ internal fun MainActivity.showAddToExpenseDialog(
                 val result = FinanceSyncClient(this@showAddToExpenseDialog).removeFromExpense(ids[0])
                 runOnUiThread {
                     result.onSuccess {
+                        ExpenseLinkedCache.markUnlinked(this@showAddToExpenseDialog, ids)
                         Toast.makeText(this@showAddToExpenseDialog, "Removed from Expense", Toast.LENGTH_SHORT).show()
                         sheet.dismiss()
                         onDone()
@@ -281,6 +309,13 @@ internal fun MainActivity.showAddToExpenseDialog(
     sheet.positiveEnabled = false // until there are groups and people to choose from
     sheet.neutral?.visibility = View.GONE // only for a transaction that is already in Expense
     sheet.dialog.setOnDismissListener { endAction("add-to-expense") }
+
+    // Already in Expense: the sheet is an update (Add becomes Update and Remove appears).
+    fun setUpdateMode(update: Boolean) {
+        sheet.titleView?.text = if (update) "Update in Expense" else "Add to Expense"
+        sheet.positive.text = if (update) "Update" else "Add"
+        sheet.neutral?.visibility = if (update) View.VISIBLE else View.GONE
+    }
 
     fun showNote(text: String?, retry: (() -> Unit)? = null) {
         status.visibility = if (text == null) View.GONE else View.VISIBLE
@@ -326,10 +361,8 @@ internal fun MainActivity.showAddToExpenseDialog(
 
     fun applyLink(link: ExpenseLink) {
         currentLink = link
+        setUpdateMode(link.linked) // the server's word beats what the phone remembered
         if (!link.linked) return
-        sheet.titleView?.text = "Update in Expense" // already in Expense: this becomes an edit
-        sheet.positive.text = "Update"
-        sheet.neutral?.visibility = View.VISIBLE
         // Never overwrite what was already typed (or typed before) while this was loading.
         if (items.text.isNullOrBlank() && !link.description.isNullOrBlank()) {
             items.setText(link.description)
@@ -372,6 +405,8 @@ internal fun MainActivity.showAddToExpenseDialog(
         }.start()
     }
 
+    // What the phone remembers is enough to say "Update" straight away; the server's answer confirms it.
+    if (knownLink?.linked == true || ExpenseLinkedLogic.allLinked(ids, ExpenseLinkedCache.all(this))) setUpdateMode(true)
     knownLink?.let { applyLink(it) }
     cachedOptions?.let { applyOptions(it) } // ready to use right now
     load()

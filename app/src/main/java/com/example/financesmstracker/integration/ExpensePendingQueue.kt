@@ -236,6 +236,7 @@ object ExpensePendingQueue {
 
                 val result = FinanceSyncClient(app).addToExpense(next.oracleIds, next.description, next.groupId, next.payerId)
                 val error = result.exceptionOrNull()?.let { it.message ?: it.toString() }
+                if (error == null) ExpenseLinkedCache.markLinked(app, next.oracleIds) // the buttons now say "Update"
 
                 var ended: PendingExpense? = null
                 var retryIn: Long? = null
