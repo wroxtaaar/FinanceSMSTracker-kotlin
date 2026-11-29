@@ -1,0 +1,184 @@
+"""The Expense calls reuse one login and one copy of the groups/people (no network)."""
+import time
+
+import pytest
+
+from app import expense_check as S
+
+
+def _configure(monkeypatch):
+    for k, v in {"EXPENSE_SUPABASE_URL": "https://x.example", "EXPENSE_SUPABASE_KEY": "k",
+                 "EXPENSE_EMAIL": "bot@example.com", "EXPENSE_PASSWORD": "pw"}.items():
+        monkeypatch.setenv(k, v)
+
+
+class FakeNet:
+    """Counts logins and record reads; can refuse the saved token once."""
+
+    def __init__(self):
+        self.logins = 0
+        self.reads = []
+        self.writes = []
+        self.groups = [{"id": "g1", "data": {"name": "Home", "members": ["a", "b"]}, "deleted": False}]
+        self.refuse_next_read = False
+
+    def http(self, method, url, headers, body=None):
+        if "/auth/v1/token" in url:
+            self.logins += 1
+            return {"access_token": f"t{self.logins}", "expires_in": 3600}
+        if method == "POST" and "/rest/v1/records" in url:
+            self.writes.append(body)
+            return None
+        if "/rest/v1/records" in url:
+            if self.refuse_next_read:
+                self.refuse_next_read = False
+                e = S.ExpenseError("Expense HTTP 401: expired")
+                e.status = 401
+                raise e
+            coll = url.split("coll=eq.")[1].split("&")[0]
+            self.reads.append(coll)
+            if coll == "groups":
+                return self.groups
+            if coll == "people":
+                return [{"id": "a", "data": {"name": "A", "isUser": True}, "deleted": False},
+                        {"id": "b", "data": {"name": "B", "isUser": True}, "deleted": False}]
+            return []
+        if method == "POST" and "/rest/v1/records" in url:
+            self.writes.append(body)
+            return None
+        raise AssertionError(url)
+
+
+@pytest.fixture
+def net(monkeypatch):
+    _configure(monkeypatch)
+    fake = FakeNet()
+    monkeypatch.setattr(S, "_http", fake.http)
+    return fake
+
+
+def test_one_login_serves_many_calls(net):
+    S.options()
+    S.options()
+    S.fetch_expenses()
+    assert net.logins == 1
+
+
+def test_options_are_served_from_the_copy_without_reading_again(net):
+    first = S.options()
+    again = S.options()
+    assert first == again and first["groups"][0]["name"] == "Home"
+    assert net.reads.count("groups") == 1 and net.reads.count("people") == 1
+
+
+def test_a_stale_copy_is_returned_at_once_and_refreshed_behind(net, monkeypatch):
+    S.options()
+    monkeypatch.setattr(S, "GP_TTL_S", -1)  # everything is stale now
+    started = []
+    monkeypatch.setattr(S, "_refresh_groups_people_in_background", lambda s: started.append(1))
+    assert S.options()["groups"][0]["id"] == "g1"
+    assert started == [1]
+    assert net.reads.count("groups") == 1  # no blocking read for the picker
+
+
+def test_a_refused_token_is_renewed_once_and_the_call_succeeds(net):
+    S.options()
+    net.refuse_next_read = True
+    out = S.fetch_expenses()  # uses the saved token, is refused, signs in again, retries
+    assert out == [] and net.logins == 2
+
+
+def test_the_login_is_renewed_before_it_runs_out(net, monkeypatch):
+    S.options()
+    monkeypatch.setitem(S._auth, "until", time.time() - 1)
+    S.fetch_expenses()
+    assert net.logins == 2
+
+
+def test_other_errors_are_not_retried(net):
+    S.options()
+    original = net.http
+
+    def boom(method, url, headers, body=None):
+        if "/rest/v1/records" in url:
+            raise S.ExpenseError("Expense HTTP 500: down")
+        return original(method, url, headers, body)
+
+    S._http = boom
+    try:
+        with pytest.raises(S.ExpenseError):
+            S.fetch_expenses()
+    finally:
+        S._http = original
+    assert net.logins == 1
+
+
+def _ledger_with_one_debit(tmp_path, monkeypatch):
+    from app import db
+    from app import ledger as L
+    from tests.test_self_transfer import sms_debit
+
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "speed.db"))
+    db.init_db()
+    L.set_balance("axis", "Axis", "INR", "BANK_ACCOUNT", "AXIS", "1111", 1_000_000)
+    L.set_manual_splitwise_total("INR", 0)
+    L.sync_transaction(sms_debit(ts=S.track_from_ms("2026-11-25") + 12 * 3_600_000, amount=25_000, id="sms:one"))
+    L.rebuild_manual_splitwise_total()
+
+
+def test_an_add_with_everything_saved_is_one_write(net, tmp_path, monkeypatch):
+    _ledger_with_one_debit(tmp_path, monkeypatch)
+    S.options()  # the picker was opened first: login + groups + people saved
+    logins, reads = net.logins, len(net.reads)
+    out = S.add_expense(["sms:one"], "chai", "g1", "a")
+    assert out["status"] == "ok"
+    assert net.logins == logins and len(net.reads) == reads  # nothing re-read, nobody signed in again
+    assert len(net.writes) == 1
+
+
+def test_a_group_made_in_the_last_minute_is_found_by_one_fresh_read(net, tmp_path, monkeypatch):
+    _ledger_with_one_debit(tmp_path, monkeypatch)
+    S.options()
+    net.groups.append({"id": "g2", "data": {"name": "New", "members": ["a", "b"]}, "deleted": False})
+    out = S.add_expense(["sms:one"], "chai", "g2", "a")  # not in the saved copy yet
+    assert out["status"] == "ok"
+    assert net.reads.count("groups") == 2
+
+
+def test_a_group_that_really_is_gone_is_refused_after_one_fresh_read(net, tmp_path, monkeypatch):
+    _ledger_with_one_debit(tmp_path, monkeypatch)
+    S.options()
+    with pytest.raises(S.ExpenseError, match="no longer exists"):
+        S.add_expense(["sms:one"], "chai", "nope", "a")
+    assert net.reads.count("groups") == 2
+
+
+def test_unreachable_and_server_errors_are_marked_transient_wrong_choices_are_not(monkeypatch):
+    import urllib.error
+    import urllib.request
+
+    def unreachable(req, timeout=0):
+        raise urllib.error.URLError("no route")
+
+    monkeypatch.setattr(urllib.request, "urlopen", unreachable)
+    with pytest.raises(S.ExpenseError) as e1:
+        S._http("GET", "https://x.example", {})
+    assert e1.value.transient is True and "unreachable" in str(e1.value)
+
+    import io
+
+    def http_error(code):
+        def raiser(req, timeout=0):
+            raise urllib.error.HTTPError("https://x.example", code, "m", {}, io.BytesIO(b"nope"))
+        return raiser
+
+    monkeypatch.setattr(urllib.request, "urlopen", http_error(503))
+    with pytest.raises(S.ExpenseError) as e2:
+        S._http("GET", "https://x.example", {})
+    assert e2.value.transient is True and e2.value.status == 503
+
+    monkeypatch.setattr(urllib.request, "urlopen", http_error(400))
+    with pytest.raises(S.ExpenseError) as e3:
+        S._http("GET", "https://x.example", {})
+    assert e3.value.transient is False
+    assert S.ExpenseError("That group no longer exists in Expense").transient is False

@@ -17,6 +17,7 @@ from .expense_check import (
     cached_balances as expense_balances,
     refresh_balances as expense_refresh_balances,
     remove_expense as expense_remove_expense,
+    warm as expense_warm,
 )
 from .splitwise import (
     create_for_transaction,
@@ -57,6 +58,9 @@ migrate_remove_closed_card("HSBC", "5145")
 # Rebuild it after startup repairs so legacy incremental drift is corrected
 # immediately and every app reopen starts from the same source of truth.
 rebuild_manual_splitwise_total()
+# Sign in to the Expense app and read its groups/people in the background, so the first Add is already quick.
+import threading as _threading
+_threading.Thread(target=expense_warm, daemon=True).start()
 
 class SyncTransaction(BaseModel):
     id:str; amountMinor:int; currency:str; type:str; paymentMethod:str; accountType:str
@@ -281,7 +285,9 @@ def _expense_call(fn,*args):
     try:
         return fn(*args)
     except ExpenseError as e:
-        raise HTTPException(status_code=422,detail=str(e))
+        # 503 = the Expense app is unreachable right now, so the phone should try again later;
+        # 422 = a wrong choice (missing group, credit row, ...) that retrying cannot fix.
+        raise HTTPException(status_code=503 if e.transient else 422,detail=str(e))
 
 @app.get("/api/v1/splits/options")  # old name, kept for the previous app build
 @app.get("/api/v1/expense/options")

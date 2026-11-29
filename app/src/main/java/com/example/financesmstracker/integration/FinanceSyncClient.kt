@@ -96,8 +96,18 @@ class FinanceSyncClient(
     fun fetchExpenseOptions(): Result<ExpenseOptions> {
         if (baseUrl.isBlank()) return Result.failure(IllegalStateException("Oracle URL is not configured"))
         if (token.isBlank()) return Result.failure(IllegalStateException("Oracle sync token is not configured"))
-        return get("/api/v1/expense/options").map { ExpenseOptions.parse(JSONObject(it)) }
+        return get("/api/v1/expense/options").map { raw ->
+            // Kept on the phone so the Add sheet can open with the groups and people already filled in.
+            context.getSharedPreferences("expense_options_cache", Context.MODE_PRIVATE).edit().putString("json", raw).apply()
+            ExpenseOptions.parse(JSONObject(raw))
+        }
     }
+
+    /** The groups and people this phone saw last time (instant, may be a little old), or null. */
+    fun cachedExpenseOptions(): ExpenseOptions? =
+        context.getSharedPreferences("expense_options_cache", Context.MODE_PRIVATE).getString("json", null)
+            ?.let { runCatching { ExpenseOptions.parse(JSONObject(it)) }.getOrNull() }
+            ?.takeIf { it.people.isNotEmpty() }
 
     /** What each Expense account is owed, group by group. */
     fun fetchExpenseBalances(): Result<List<ExpenseBalancePerson>> {

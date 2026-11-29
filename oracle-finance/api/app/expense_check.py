@@ -33,6 +33,9 @@ DESCRIPTION_LIMIT = 200
 class ExpenseError(RuntimeError):
     """A problem the user can act on (bad choice, Expense unreachable, ...)."""
 
+    status = None  # the HTTP status when the problem came from the Expense app's server
+    transient = False  # worth trying again later (Expense unreachable or having a bad moment), unlike a wrong choice
+
 
 def _env(name, default=""):
     """EXPENSE_<name>, falling back to the old SPLITS_<name> so an existing .env keeps working."""
@@ -65,21 +68,120 @@ def _http(method, url, headers, body=None):
             raw = r.read().decode()
             return json.loads(raw) if raw else None
     except urllib.error.HTTPError as e:
-        raise ExpenseError(f"Expense HTTP {e.code}: {e.read().decode(errors='replace')[:160]}") from e
-    except urllib.error.URLError as e:
-        raise ExpenseError(f"Expense unreachable: {e.reason}") from e
+        error = ExpenseError(f"Expense HTTP {e.code}: {e.read().decode(errors='replace')[:160]}")
+        error.status = e.code
+        error.transient = e.code >= 500 or e.code == 429
+        raise error from e
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        error = ExpenseError(f"Expense unreachable: {getattr(e, 'reason', e)}")
+        error.transient = True
+        raise error from e
 
 
-def _login(s):
+# ---- speed: one login, reused ------------------------------------------------------------------
+# Signing in costs a round trip to the Expense app's database on every call. The access token lasts about an
+# hour, so it is kept and only renewed shortly before it runs out (or when the server refuses it).
+_auth = {"who": None, "headers": None, "until": 0.0}
+_auth_lock = threading.Lock()
+
+
+def _login(s, force=False):
     if not configured(s):
         raise ExpenseError("Expense is not configured on the server")
+    who = (s["url"], s["email"], s["password"])
+    with _auth_lock:
+        if not force and _auth["who"] == who and time.time() < _auth["until"]:
+            return _auth["headers"]
     login = _http(
         "POST", f"{s['url']}/auth/v1/token?grant_type=password",
         {"apikey": s["key"], "Content-Type": "application/json"},
         json.dumps({"email": s["email"], "password": s["password"]}).encode(),
     )
-    return {"apikey": s["key"], "Authorization": f"Bearer {login['access_token']}",
-            "Content-Type": "application/json"}
+    headers = {"apikey": s["key"], "Authorization": f"Bearer {login['access_token']}",
+               "Content-Type": "application/json"}
+    lifetime = int(login.get("expires_in") or 3600) if isinstance(login, dict) else 3600
+    with _auth_lock:
+        _auth.update(who=who, headers=headers, until=time.time() + max(60, lifetime - 300))
+    return headers
+
+
+def _authed(s, fn):
+    """fn(headers). If the saved token was refused (expired early or revoked), sign in again and retry once."""
+    try:
+        return fn(_login(s))
+    except ExpenseError as e:
+        if e.status in (401, 403):
+            return fn(_login(s, force=True))
+        raise
+
+
+# Groups and people hardly ever change, so they are kept for a minute instead of being re-read for every
+# screen opening and every Add. A stale copy is returned at once for the picker and refreshed in the background.
+GP_TTL_S = 60
+_gp = {"who": None, "at": 0.0, "groups": None, "people": None}
+_gp_lock = threading.Lock()
+_gp_refreshing = threading.Lock()
+
+
+def clear_caches():
+    """Forget the saved login and the groups/people copy (tests, and a way to force fresh reads)."""
+    with _auth_lock:
+        _auth.update(who=None, headers=None, until=0.0)
+    with _gp_lock:
+        _gp.update(who=None, at=0.0, groups=None, people=None)
+
+
+def _read_groups_people(s):
+    return _authed(s, lambda h: (_records(s, h, "groups"), _records(s, h, "people")))
+
+
+def _store_groups_people(s, groups, people):
+    with _gp_lock:
+        _gp.update(who=(s["url"], s["email"]), at=time.time(), groups=groups, people=people)
+
+
+def _groups_people(s, force=False, allow_stale=False):
+    """(groups, people) as raw Expense records, from the one-minute copy when it is fresh enough."""
+    who = (s["url"], s["email"])
+    with _gp_lock:
+        have = _gp["groups"] is not None and _gp["who"] == who
+        age = time.time() - _gp["at"]
+        copy = (_gp["groups"], _gp["people"]) if have else None
+    if not force and copy is not None:
+        if age < GP_TTL_S:
+            return copy
+        if allow_stale:
+            _refresh_groups_people_in_background(s)
+            return copy
+    groups, people = _read_groups_people(s)
+    _store_groups_people(s, groups, people)
+    return groups, people
+
+
+def _refresh_groups_people_in_background(s):
+    if not _gp_refreshing.acquire(blocking=False):
+        return
+
+    def run():
+        try:
+            _store_groups_people(s, *_read_groups_people(s))
+        except Exception:  # the old copy stays; the next call tries again
+            pass
+        finally:
+            _gp_refreshing.release()
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def warm():
+    """Sign in and read groups/people once at start-up, so the first screen opening is already fast."""
+    s = settings()
+    if not configured(s):
+        return
+    try:
+        _groups_people(s, force=True)
+    except Exception:
+        pass
 
 
 def _records(s, headers, coll):
@@ -101,17 +203,17 @@ def _records(s, headers, coll):
 
 def fetch_expenses(s=None):
     s = s or settings()
-    return _records(s, _login(s), "expenses")
+    return _authed(s, lambda h: _records(s, h, "expenses"))
 
 
 def options(s=None):
     """Groups and people of the Expense app, for the pickers on the phone."""
     s = s or settings()
-    headers = _login(s)
+    raw_groups, raw_people = _groups_people(s, allow_stale=True)
     groups = [{"id": g["id"], "name": g.get("name") or "", "members": list(g.get("members") or [])}
-              for g in _records(s, headers, "groups")]
+              for g in raw_groups]
     people = [{"id": p["id"], "name": p.get("name") or "", "isUser": bool(p.get("isUser"))}
-              for p in _records(s, headers, "people")]
+              for p in raw_people]
     return {"groups": groups, "people": people}
 
 
@@ -156,10 +258,11 @@ def compute_balances(people, groups, expenses, settlements):
 def balances(s=None):
     """Per-group balances straight from the Expense app (slow: reads every record). Use cached_balances."""
     s = s or settings()
-    headers = _login(s)
-    groups = [{"id": g["id"], "name": g.get("name") or ""} for g in _records(s, headers, "groups")]
-    people = [{"id": p["id"], "name": p.get("name") or "", "isUser": bool(p.get("isUser"))} for p in _records(s, headers, "people")]
-    return compute_balances(people, groups, _records(s, headers, "expenses"), _records(s, headers, "settlements"))
+    raw_groups, raw_people = _groups_people(s, force=True)  # a refresh must read the real thing
+    groups = [{"id": g["id"], "name": g.get("name") or ""} for g in raw_groups]
+    people = [{"id": p["id"], "name": p.get("name") or "", "isUser": bool(p.get("isUser"))} for p in raw_people]
+    expenses, settlements = _authed(s, lambda h: (_records(s, h, "expenses"), _records(s, h, "settlements")))
+    return compute_balances(people, groups, expenses, settlements)
 
 
 # ---- local copy -------------------------------------------------------------------------------
@@ -348,28 +451,37 @@ def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None):
     not_counted = [r["id"] for r in rows if r["id"] not in eligible]
     if not_counted:
         raise ExpenseError("Only expenses that count toward Splitwise can be added (not credits, transfers or OTHER)")
-    headers = _login(s)
     now_ms = now_ms or int(datetime.now(timezone.utc).timestamp() * 1000)
-    groups, people_raw = _records(s, headers, "groups"), _records(s, headers, "people")
-    group = next((g for g in groups if g["id"] == group_id), None) if group_id else None
-    if group_id and group is None:
-        raise ExpenseError("That group no longer exists in Expense")
-    group = {"id": group["id"], "name": group.get("name") or "", "members": list(group.get("members") or [])} if group else None
-    people = [{"id": p["id"], "isUser": bool(p.get("isUser"))} for p in people_raw]
-    record = build_expense(rows, description, group, payer_id, people, now_ms)
+    for attempt in (0, 1):
+        # The saved copy is at most a minute old; if the choice does not fit it, read fresh once before saying no.
+        groups, people_raw = _groups_people(s, force=attempt == 1)
+        group = next((g for g in groups if g["id"] == group_id), None) if group_id else None
+        if group_id and group is None:
+            if attempt == 0:
+                continue
+            raise ExpenseError("That group no longer exists in Expense")
+        group = {"id": group["id"], "name": group.get("name") or "", "members": list(group.get("members") or [])} if group else None
+        people = [{"id": p["id"], "isUser": bool(p.get("isUser"))} for p in people_raw]
+        try:
+            record = build_expense(rows, description, group, payer_id, people, now_ms)
+        except ExpenseError:
+            if attempt == 0:
+                continue
+            raise
+        break
     with connection() as conn:  # rows leaving an older, different combination: drop that expense
         old_ids = {l["expense_id"] for l in conn.execute(
             "SELECT DISTINCT expense_id FROM expense_links WHERE transaction_id IN (%s)" % ",".join("?" * len(rows)),
             [r["id"] for r in rows])} - {record["id"]}
     with connection() as conn:
         replaced = conn.execute("SELECT 1 FROM expense_links WHERE expense_id=? LIMIT 1", (record["id"],)).fetchone()
-    _upsert(s, headers, record)
+    _authed(s, lambda h: _upsert(s, h, record))
     if not old_ids and not replaced:  # a brand-new expense: show it in the local copy straight away
         apply_expense_to_cache(record, group["name"] if group else "", 1)
     else:
         _refresh_in_background()
     for old in old_ids:
-        _upsert(s, headers, {"id": old, "deleted": True, "updatedAt": now_ms}, deleted=True)
+        _authed(s, lambda h, old=old: _upsert(s, h, {"id": old, "deleted": True, "updatedAt": now_ms}, deleted=True))
     with connection() as conn:
         for old in old_ids:
             conn.execute("DELETE FROM expense_links WHERE expense_id=?", (old,))
@@ -394,7 +506,7 @@ def remove_expense(transaction_id, now_ms=None):
     if not link:
         return {"status": "not_linked"}
     now_ms = now_ms or int(datetime.now(timezone.utc).timestamp() * 1000)
-    _upsert(s, _login(s), {"id": link["expense_id"], "deleted": True, "updatedAt": now_ms}, deleted=True)
+    _authed(s, lambda h: _upsert(s, h, {"id": link["expense_id"], "deleted": True, "updatedAt": now_ms}, deleted=True))
     with connection() as conn:
         conn.execute("DELETE FROM expense_links WHERE expense_id=?", (link["expense_id"],))
     _refresh_in_background()

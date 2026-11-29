@@ -54,6 +54,15 @@ class TransactionAdapter(
         val total: TextView = view.findViewById(R.id.textViewDayTotal)
     }
 
+    /** Local row id -> true when its background "Add to Expense" failed, false while it is still being sent. */
+    private var pendingStates: Map<Long, Boolean> = emptyMap()
+
+    fun setPending(states: Map<Long, Boolean>) {
+        if (states == pendingStates) return
+        pendingStates = states
+        notifyDataSetChanged()
+    }
+
     /** Long-press selects rows (to send several to Expense as one expense); taps then toggle. */
     private val selected = linkedSetOf<Long>()
     var onSelectionChanged: (Int) -> Unit = {}
@@ -88,6 +97,7 @@ class TransactionAdapter(
         val subtitle: TextView = view.findViewById(R.id.textViewPaymentMethod)
         val dateTime: TextView = view.findViewById(R.id.textViewDateTime)
         val reviewChip: TextView = view.findViewById(R.id.textViewReviewChip)
+        val chipTextColor: Int = reviewChip.currentTextColor
         val divider: View = view.findViewById(R.id.divider)
         val dot: View = view.findViewById(R.id.viewCategoryDot)
     }
@@ -155,7 +165,15 @@ class TransactionAdapter(
         val payee = HomeFormat.payeeOrNull(tx)
         holder.merchant.text = payee ?: "Unknown payee"
         holder.merchant.alpha = if (payee == null) 0.6f else 1f
-        holder.reviewChip.visibility = View.GONE // "Unknown payee" already says it; the chip only confused people with the Review screen
+        // The chip only shows the state of a background "Add to Expense": sending, or not added (needs the user).
+        val pendingFailed = pendingStates[tx.id]
+        if (pendingFailed == null) {
+            holder.reviewChip.visibility = View.GONE
+        } else {
+            holder.reviewChip.visibility = View.VISIBLE
+            holder.reviewChip.text = if (pendingFailed) "Not added · tap to fix" else "Adding to Expense…"
+            holder.reviewChip.setTextColor(if (pendingFailed) Color.parseColor("#D64545") else holder.chipTextColor)
+        }
         holder.icon.showCategoryBadge(tx.category)
 
         val credit = tx.transactionType == TransactionType.CREDIT

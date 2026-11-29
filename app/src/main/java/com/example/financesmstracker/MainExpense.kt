@@ -17,6 +17,9 @@ import com.example.financesmstracker.integration.FinanceSyncBridge
 import com.example.financesmstracker.integration.FinanceSyncClient
 import com.example.financesmstracker.integration.OracleIds
 import com.example.financesmstracker.integration.ExpenseLink
+import com.example.financesmstracker.integration.ExpensePendingLogic
+import com.example.financesmstracker.integration.ExpensePendingQueue
+import com.example.financesmstracker.integration.PendingExpense
 import com.example.financesmstracker.integration.ExpenseOptions
 import com.example.financesmstracker.parser.TransactionType
 import java.util.Locale
@@ -31,10 +34,7 @@ internal fun MainActivity.oracleIdOf(tx: Transaction): String =
 private fun rupees(minor: Long): String = "₹" + String.format(Locale.US, "%.2f", minor / 100.0)
 
 /** The server answers with {"detail": "..."}; show just the sentence. */
-internal fun friendlyExpenseError(error: Throwable?): String {
-    val message = error?.message ?: return "Unavailable"
-    return Regex("\"detail\"\\s*:\\s*\"([^\"]*)\"").find(message)?.groupValues?.get(1) ?: message
-}
+internal fun friendlyExpenseError(error: Throwable?): String = ExpensePendingLogic.friendly(error?.message)
 
 /** Long-press rows in the history to select them; the bar sends them to Expense as one expense. */
 internal fun MainActivity.setupExpenseSelection() {
@@ -61,17 +61,69 @@ internal fun MainActivity.setupExpenseSelection() {
     findViewById<Button>(R.id.selectionCancel).setOnClickListener { adapter.clearSelection() }
 }
 
+private var expenseQueueListener: ExpensePendingQueue.Listener? = null
+private val expenseRetryHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+/** Tags rows that are being added in the background, tells the user how each add ended, and retries. */
+internal fun MainActivity.setupExpenseQueue() {
+    val listener = object : ExpensePendingQueue.Listener {
+        override fun onChanged() {
+            runOnUiThread { refreshExpensePending() }
+        }
+
+        override fun onFinished(item: PendingExpense, error: String?) {
+            runOnUiThread {
+                refreshExpensePending()
+                if (error == null) {
+                    Toast.makeText(this@setupExpenseQueue, "Added to Expense", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(
+                        this@setupExpenseQueue,
+                        "Not added to Expense: " + ExpensePendingLogic.friendly(error) + ". Tap the transaction to fix it.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+    expenseQueueListener = listener
+    ExpensePendingQueue.listener = listener
+    ExpensePendingQueue.scheduleRetry = { delayMs ->
+        expenseRetryHandler.postDelayed({ ExpensePendingQueue.kick(applicationContext) }, delayMs)
+    }
+}
+
+/** Called when the app comes to the front: show the tags and try whatever is still waiting. */
+internal fun MainActivity.resumeExpenseQueue() {
+    refreshExpensePending()
+    ExpensePendingQueue.retryNow(this)
+}
+
+internal fun MainActivity.releaseExpenseQueue() {
+    if (ExpensePendingQueue.listener === expenseQueueListener) ExpensePendingQueue.listener = null
+    expenseRetryHandler.removeCallbacksAndMessages(null)
+}
+
+internal fun MainActivity.refreshExpensePending() {
+    adapter.setPending(ExpensePendingLogic.states(ExpensePendingQueue.items(this)))
+}
+
 /** "Add to Expense" / "Skip" buttons on a single transaction. Hidden unless the server says it can be added. */
 internal fun MainActivity.setupExpenseButtons(dialogView: View, tx: Transaction, onDone: () -> Unit = {}) {
     if (tx.transactionType == TransactionType.CREDIT) return
     val add = dialogView.findViewById<Button>(R.id.buttonAddToExpense)
     val skip = dialogView.findViewById<Button>(R.id.buttonExpenseHandled)
     val id = oracleIdOf(tx)
+    var latest: ExpenseLink? = null
 
     fun render(link: ExpenseLink) {
+        latest = link
         if (!link.configured || !link.eligible) return
+        val job = ExpensePendingQueue.find(this, listOf(tx.id))
         add.visibility = View.VISIBLE
         add.text = when {
+            job != null && job.failed -> "Not added · fix and retry"
+            job != null -> "Adding to Expense… · edit"
             !link.linked -> "Add to Expense"
             link.together > 1 -> "In Expense with ${link.together - 1} other transaction(s) · edit"
             else -> "In Expense · edit"
@@ -92,7 +144,8 @@ internal fun MainActivity.setupExpenseButtons(dialogView: View, tx: Transaction,
         }
     }
 
-    add.setOnClickListener { showAddToExpenseDialog(listOf(tx), onDone) }
+    // The link we already know (from opening this screen) goes to the sheet, so it needs no second look-up.
+    add.setOnClickListener { showAddToExpenseDialog(listOf(tx), onDone, latest) }
     oracleExecutor.execute {
         val link = FinanceSyncClient(this@setupExpenseButtons).fetchExpenseLink(id).getOrNull()
         runOnUiThread { link?.let { render(it) } }
@@ -100,18 +153,29 @@ internal fun MainActivity.setupExpenseButtons(dialogView: View, tx: Transaction,
 }
 
 /**
- * Opens the "Add to Expense" sheet at once, so the description can be typed straight away. The groups, the
- * people and any existing link are fetched in the background; Add is enabled when they arrive.
- * [onDone] runs after a successful add, update or remove (the transaction screen uses it to close itself).
+ * The "Add to Expense" sheet. It opens at once with the groups and people this phone saw last time, so Add
+ * works straight away; the real lists (and any existing link) are fetched quietly in the background and the
+ * choices already made are kept. Add does not wait for the server: the job is saved on the phone, the sheet
+ * closes, and [ExpensePendingQueue] sends it (the row shows "Adding to Expense…" meanwhile).
+ * [onDone] runs after the sheet is closed by an add, update or remove (the transaction screen closes itself).
+ * [knownLink] is what the transaction screen already learned about this transaction.
  */
-internal fun MainActivity.showAddToExpenseDialog(txs: List<Transaction>, onDone: () -> Unit = {}) {
+internal fun MainActivity.showAddToExpenseDialog(
+    txs: List<Transaction>,
+    onDone: () -> Unit = {},
+    knownLink: ExpenseLink? = null
+) {
     if (txs.any { it.transactionType == TransactionType.CREDIT }) {
         Toast.makeText(this, "Only expenses can be added to Expense", Toast.LENGTH_SHORT).show()
         return
     }
     if (!beginAction("add-to-expense")) return
     val ids = txs.map { oracleIdOf(it) }
+    val localIds = txs.map { it.id }
     val prefs = getSharedPreferences(EXPENSE_PREFS, android.content.Context.MODE_PRIVATE)
+    val client = FinanceSyncClient(this)
+    val cachedOptions = client.cachedExpenseOptions()
+    val job = ExpensePendingQueue.find(this, localIds) // something typed earlier that is waiting or failed
     val pad = (16 * resources.displayMetrics.density).toInt()
     val box = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -133,30 +197,43 @@ internal fun MainActivity.showAddToExpenseDialog(txs: List<Transaction>, onDone:
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         minLines = 4
         gravity = Gravity.TOP or Gravity.START
+        if (job != null) setText(job.description) // what was typed before, so a retry never starts from nothing
     }
     box.addView(items)
 
-    // Shown while the groups and people load in the background; turns into an error with a retry if that fails.
+    // One line under the description: what is happening in the background, or why the last try failed.
     val status = TextView(this).apply {
-        text = "Connecting to Expense…"
         textSize = 12f
         alpha = 0.7f
         setPadding(0, pad / 2, 0, 0)
+        visibility = View.GONE
     }
     box.addView(status)
 
-    fun loadingAdapter() = ArrayAdapter(
-        this, android.R.layout.simple_spinner_dropdown_item, listOf("Loading…")
-    )
-    val groupSpinner = Spinner(this).apply { adapter = loadingAdapter(); isEnabled = false }
-    val payerSpinner = Spinner(this).apply { adapter = loadingAdapter(); isEnabled = false }
+    fun loadingAdapter() = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Loading…"))
+    var groupTouched = false
+    var payerTouched = false
+    val groupSpinner = Spinner(this).apply {
+        adapter = loadingAdapter()
+        isEnabled = false
+        setOnTouchListener { _, event -> if (event.action == android.view.MotionEvent.ACTION_DOWN) groupTouched = true; false }
+    }
+    val payerSpinner = Spinner(this).apply {
+        adapter = loadingAdapter()
+        isEnabled = false
+        setOnTouchListener { _, event -> if (event.action == android.view.MotionEvent.ACTION_DOWN) payerTouched = true; false }
+    }
     fun label(text: String) = TextView(this).apply { this.text = text; setPadding(0, pad / 2, 0, 0) }
     box.addView(label("Group")); box.addView(groupSpinner)
     box.addView(label("Paid by")); box.addView(payerSpinner)
 
     var options: ExpenseOptions? = null
     var users: List<com.example.financesmstracker.integration.ExpensePerson> = emptyList()
+    var currentLink: ExpenseLink? = knownLink
     lateinit var sheet: FormSheet
+
+    fun currentGroupId() = options?.groups?.getOrNull(groupSpinner.selectedItemPosition - 1)?.id
+    fun currentPayerId() = users.getOrNull(payerSpinner.selectedItemPosition)?.id
 
     sheet = formSheet(
         title = "Add to Expense",
@@ -182,37 +259,50 @@ internal fun MainActivity.showAddToExpenseDialog(txs: List<Transaction>, onDone:
     ) { s ->
         val opts = options ?: return@formSheet
         val group = opts.groups.getOrNull(groupSpinner.selectedItemPosition - 1)
-        val payer = users[payerSpinner.selectedItemPosition]
-        val text = items.text.toString()
-        s.positiveEnabled = false
-        oracleExecutor.execute {
-            val result = FinanceSyncClient(this@showAddToExpenseDialog).addToExpense(ids, text, group?.id, payer.id)
-            runOnUiThread {
-                s.positiveEnabled = true
-                result.onSuccess {
-                    prefs.edit().putString(KEY_LAST_GROUP, group?.id).putString(KEY_LAST_PAYER, payer.id).apply()
-                    Toast.makeText(this@showAddToExpenseDialog, "Added to Expense", Toast.LENGTH_SHORT).show()
-                    s.dismiss()
-                    adapter.clearSelection()
-                    onDone() // the transaction screen behind this sheet closes too
-                }.onFailure {
-                    Toast.makeText(
-                        this@showAddToExpenseDialog, "Could not add: " + friendlyExpenseError(it), Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        }
+        val payer = users.getOrNull(payerSpinner.selectedItemPosition) ?: return@formSheet
+        prefs.edit().putString(KEY_LAST_GROUP, group?.id).putString(KEY_LAST_PAYER, payer.id).apply()
+        // Saved on the phone and sent in the background: nothing here waits for the server.
+        ExpensePendingQueue.add(
+            this@showAddToExpenseDialog,
+            PendingExpense(
+                id = java.util.UUID.randomUUID().toString(),
+                localIds = localIds,
+                oracleIds = ids,
+                description = items.text.toString(),
+                groupId = group?.id,
+                payerId = payer.id,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+        s.dismiss()
+        adapter.clearSelection()
+        onDone() // the transaction screen behind this sheet closes too
     }
-    sheet.positiveEnabled = false // until the groups and people are here
+    sheet.positiveEnabled = false // until there are groups and people to choose from
     sheet.neutral?.visibility = View.GONE // only for a transaction that is already in Expense
     sheet.dialog.setOnDismissListener { endAction("add-to-expense") }
 
-    fun applyLoaded(opts: ExpenseOptions, link: ExpenseLink?) {
+    fun showNote(text: String?, retry: (() -> Unit)? = null) {
+        status.visibility = if (text == null) View.GONE else View.VISIBLE
+        status.text = text.orEmpty()
+        status.alpha = if (retry != null) 1f else 0.7f
+        status.setOnClickListener(retry?.let { r -> View.OnClickListener { r() } })
+    }
+
+    fun failedNote(): String? =
+        if (job != null && job.failed) "Not added last time: " + ExpensePendingLogic.friendly(job.error) else null
+
+    fun applyOptions(opts: ExpenseOptions) {
         val people = opts.people.filter { it.isUser }.ifEmpty { opts.people }
         if (people.isEmpty()) {
-            status.text = "The Expense app has no people yet. Open it once."
+            showNote("The Expense app has no people yet. Open it once.")
             return
         }
+        // A refresh must not undo what the user already picked (including "No group").
+        val keepGroup = options != null && groupTouched
+        val keepPayer = options != null && payerTouched
+        val pickedGroup = currentGroupId()
+        val pickedPayer = currentPayerId()
         options = opts
         users = people
         groupSpinner.adapter = ArrayAdapter(
@@ -221,51 +311,69 @@ internal fun MainActivity.showAddToExpenseDialog(txs: List<Transaction>, onDone:
         payerSpinner.adapter = ArrayAdapter(
             this, android.R.layout.simple_spinner_dropdown_item, people.map { it.name.ifBlank { "Someone" } }
         )
-        val wantedGroup = link?.groupId ?: prefs.getString(KEY_LAST_GROUP, null)
+        val wantedGroup = if (keepGroup) pickedGroup
+        else job?.groupId ?: currentLink?.groupId ?: prefs.getString(KEY_LAST_GROUP, null)
         val groupIndex = opts.groups.indexOfFirst { it.id == wantedGroup }
         groupSpinner.setSelection(if (groupIndex >= 0) groupIndex + 1 else 0)
-        val wantedPayer = link?.payerId ?: prefs.getString(KEY_LAST_PAYER, null)
+        val wantedPayer = if (keepPayer) pickedPayer
+        else job?.payerId ?: currentLink?.payerId ?: prefs.getString(KEY_LAST_PAYER, null)
         payerSpinner.setSelection(people.indexOfFirst { it.id == wantedPayer }.coerceAtLeast(0))
         groupSpinner.isEnabled = true
         payerSpinner.isEnabled = true
-
-        if (link?.linked == true) { // already in Expense: this becomes an edit
-            sheet.titleView?.text = "Update in Expense"
-            sheet.positive.text = "Update"
-            sheet.neutral?.visibility = View.VISIBLE
-            // Never overwrite what has already been typed while this was loading.
-            if (items.text.isNullOrBlank() && !link.description.isNullOrBlank()) {
-                items.setText(link.description)
-                items.setSelection(items.text.length)
-            }
-        }
-        status.visibility = View.GONE
+        showNote(failedNote())
         sheet.positiveEnabled = true
     }
 
+    fun applyLink(link: ExpenseLink) {
+        currentLink = link
+        if (!link.linked) return
+        sheet.titleView?.text = "Update in Expense" // already in Expense: this becomes an edit
+        sheet.positive.text = "Update"
+        sheet.neutral?.visibility = View.VISIBLE
+        // Never overwrite what was already typed (or typed before) while this was loading.
+        if (items.text.isNullOrBlank() && !link.description.isNullOrBlank()) {
+            items.setText(link.description)
+            items.setSelection(items.text.length)
+        }
+        val opts = options ?: return // the lists use the link when they arrive
+        if (job == null && !groupTouched) {
+            val index = opts.groups.indexOfFirst { it.id == link.groupId }
+            if (index >= 0) groupSpinner.setSelection(index + 1)
+        }
+        if (job == null && !payerTouched) {
+            val index = users.indexOfFirst { it.id == link.payerId }
+            if (index >= 0) payerSpinner.setSelection(index)
+        }
+    }
+
     fun load() {
-        status.text = "Connecting to Expense…"
-        status.alpha = 0.7f
-        status.setOnClickListener(null)
-        val client = FinanceSyncClient(this)
+        if (options == null) showNote("Connecting to Expense…") else showNote(failedNote())
         Thread {
             // Both questions go out together, so the wait is the slower one, not the sum.
             val linkBox = java.util.concurrent.atomic.AtomicReference<ExpenseLink?>(null)
-            val linkThread = if (ids.size == 1) {
+            val linkThread = if (ids.size == 1 && currentLink == null) {
                 Thread { linkBox.set(client.fetchExpenseLink(ids[0]).getOrNull()) }.also { it.start() }
             } else null
             val result = client.fetchExpenseOptions()
             linkThread?.join()
             runOnUiThread {
                 if (!sheet.dialog.isShowing) return@runOnUiThread // closed while loading
-                result.onSuccess { applyLoaded(it, linkBox.get()) }.onFailure {
-                    status.text = "Could not reach Expense: " + friendlyExpenseError(it) + ". Tap to retry."
-                    status.alpha = 1f
-                    status.setOnClickListener { load() }
+                result.onSuccess {
+                    linkBox.get()?.let { link -> currentLink = link }
+                    applyOptions(it)
+                    linkBox.get()?.let { link -> applyLink(link) }
+                }.onFailure {
+                    // With the saved lists the sheet is already usable: stay quiet. Without them, say why.
+                    if (options == null) {
+                        showNote("Could not reach Expense: " + friendlyExpenseError(it) + ". Tap to retry.") { load() }
+                    }
                 }
             }
         }.start()
     }
+
+    knownLink?.let { applyLink(it) }
+    cachedOptions?.let { applyOptions(it) } // ready to use right now
     load()
 }
 

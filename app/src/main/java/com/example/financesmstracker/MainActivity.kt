@@ -216,6 +216,7 @@ class MainActivity : AppCompatActivity() {
 
         recyclerView.adapter = adapter
         setupExpenseSelection()
+        setupExpenseQueue()
 
         buttonOpenNotificationSettings.setOnClickListener {
             val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
@@ -243,6 +244,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        resumeExpenseQueue()
 
         // onResume is also the recovery point for duplicate rows that were
         // already stored before the current reference-aware matcher shipped.
@@ -429,6 +431,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        releaseExpenseQueue()
         oracleExecutor.shutdownNow()
         super.onDestroy()
         dbHelper.close()
