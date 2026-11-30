@@ -217,6 +217,7 @@ class MainActivity : AppCompatActivity() {
         recyclerView.adapter = adapter
         setupExpenseSelection()
         setupExpenseQueue()
+        setupMultiDelete()
 
         buttonOpenNotificationSettings.setOnClickListener {
             val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
