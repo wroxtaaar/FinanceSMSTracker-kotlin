@@ -129,6 +129,8 @@ def clear_caches():
         _auth.update(who=None, headers=None, until=0.0)
     with _gp_lock:
         _gp.update(who=None, at=0.0, groups=None, people=None)
+    with _remote_lock:
+        _remote.update(at=0.0, ids=None)
 
 
 def _read_groups_people(s):
@@ -432,6 +434,87 @@ def link_info(transaction_id, currency="INR"):
     return out
 
 
+# ---- which transactions are still missing from Expense (the amber dot on the phone) -------------------------
+# The server's own link table knows what was added from the finance app, but an entry deleted inside the Expense
+# app would still look added. So a copy of the ledger ids that really exist in the Expense app is kept (at most two
+# minutes old, refreshed in the background, never waited for) and trusted once it is there.
+REMOTE_TTL_S = 120
+_remote = {"at": 0.0, "ids": None}
+_remote_lock = threading.Lock()
+_remote_refreshing = threading.Lock()
+
+
+def _ledger_ids_of(expenses):
+    out = set()
+    for e in expenses:
+        out.update(e.get("ledgerIds") or ([e["ledgerId"]] if e.get("ledgerId") else []))
+    return out
+
+
+def _refresh_remote_ledger_ids(s):
+    ids = _ledger_ids_of(fetch_expenses(s))
+    with _remote_lock:
+        _remote.update(at=time.time(), ids=ids)
+    return ids
+
+
+def _refresh_remote_in_background(s):
+    if not _remote_refreshing.acquire(blocking=False):
+        return
+
+    def run():
+        try:
+            _refresh_remote_ledger_ids(s)
+        except Exception:  # the old copy stays; the next call tries again
+            pass
+        finally:
+            _remote_refreshing.release()
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _remote_ledger_ids(s):
+    """Ledger ids of the expenses in the Expense app (a copy at most two minutes old), or None until first read."""
+    with _remote_lock:
+        ids, age = _remote["ids"], time.time() - _remote["at"]
+    if ids is None or age > REMOTE_TTL_S:
+        _refresh_remote_in_background(s)
+    return ids
+
+
+def _remember_remote(add=(), drop=()):
+    """Keep the copy in step with what this server just did, so a fresh add never flickers back to 'missing'."""
+    with _remote_lock:
+        if _remote["ids"] is not None:
+            _remote["ids"] = (_remote["ids"] | set(add)) - set(drop)
+
+
+def missing_ids(currency="INR"):
+    """Transactions that should be in Expense but are not: Splitwise-counted spends since the start date that are
+    neither in the Expense app nor marked "skip". Includes the ids of their duplicate rows, so any copy of the
+    transaction the phone holds is recognised."""
+    s = settings()
+    out = {"configured": configured(s), "since": s["from"], "ids": [], "checkedAgainstExpense": False}
+    if not out["configured"]:
+        return out
+    since_ms = track_from_ms(s["from"])
+    rows = [r for r in eligible_rows(currency).values() if r["timestamp"] >= since_ms]
+    with connection() as conn:
+        local = {r["transaction_id"] for r in conn.execute("SELECT transaction_id FROM expense_links")}
+        handled = {r["transaction_id"] for r in conn.execute("SELECT transaction_id FROM expense_handled")}
+    remote = _remote_ledger_ids(s)
+    linked = local if remote is None else remote
+    missing = [r["id"] for r in rows if r["id"] not in handled and r["id"] not in linked]
+    aliases = []
+    with connection() as conn:
+        for start in range(0, len(missing), 500):
+            chunk = missing[start:start + 500]
+            aliases += [r["id"] for r in conn.execute(
+                "SELECT id FROM transactions WHERE duplicate_of IN (%s)" % ",".join("?" * len(chunk)), chunk)]
+    out.update(ids=missing + aliases, checkedAgainstExpense=remote is not None)
+    return out
+
+
 def linked_ids(transaction_ids):
     """Which of these transactions are already in Expense. Answers with the ids it was asked about, after
     resolving duplicates (an id the phone knows may be a copy of another row)."""
@@ -497,8 +580,12 @@ def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None):
     for old in old_ids:
         _authed(s, lambda h, old=old: _upsert(s, h, {"id": old, "deleted": True, "updatedAt": now_ms}, deleted=True))
     with connection() as conn:
+        released = []
         for old in old_ids:
+            released += [x["transaction_id"] for x in conn.execute(
+                "SELECT transaction_id FROM expense_links WHERE expense_id=?", (old,))]
             conn.execute("DELETE FROM expense_links WHERE expense_id=?", (old,))
+        _remember_remote(add=[r["id"] for r in rows], drop=set(released) - {r["id"] for r in rows})
         for r in rows:
             conn.execute(
                 "INSERT OR REPLACE INTO expense_links(transaction_id,expense_id,description,group_id,payer_id,amount_minor,created_at)"
@@ -522,7 +609,10 @@ def remove_expense(transaction_id, now_ms=None):
     now_ms = now_ms or int(datetime.now(timezone.utc).timestamp() * 1000)
     _authed(s, lambda h: _upsert(s, h, {"id": link["expense_id"], "deleted": True, "updatedAt": now_ms}, deleted=True))
     with connection() as conn:
+        gone = [x["transaction_id"] for x in conn.execute(
+            "SELECT transaction_id FROM expense_links WHERE expense_id=?", (link["expense_id"],))]
         conn.execute("DELETE FROM expense_links WHERE expense_id=?", (link["expense_id"],))
+    _remember_remote(drop=gone)
     _refresh_in_background()
     return {"status": "removed"}
 

@@ -120,6 +120,20 @@ class FinanceSyncClient(
         }
     }
 
+    /** The transactions (since the Expense start date) that are not in Expense yet and not skipped. */
+    fun fetchExpenseMissing(): Result<ExpenseMissing> {
+        if (baseUrl.isBlank()) return Result.failure(IllegalStateException("Oracle URL is not configured"))
+        if (token.isBlank()) return Result.failure(IllegalStateException("Oracle sync token is not configured"))
+        return get("/api/v1/expense/missing").map { raw ->
+            val json = JSONObject(raw)
+            val array = json.optJSONArray("ids")
+            ExpenseMissing(
+                configured = json.optBoolean("configured", false),
+                ids = (0 until (array?.length() ?: 0)).map { array!!.getString(it) }.toSet()
+            )
+        }
+    }
+
     /** Which of these transactions are already in Expense (asked of the server, which also resolves duplicates). */
     fun fetchExpenseLinked(ids: List<String>): Result<Set<String>> {
         if (baseUrl.isBlank()) return Result.failure(IllegalStateException("Oracle URL is not configured"))

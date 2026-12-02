@@ -19,6 +19,7 @@ from .expense_check import (
     remove_expense as expense_remove_expense,
     warm as expense_warm,
     linked_ids as expense_linked_ids,
+    missing_ids as expense_missing_ids,
 )
 from .splitwise import (
     create_for_transaction,
@@ -297,6 +298,11 @@ def _expense_call(fn,*args):
 @app.get("/api/v1/expense/options")
 def expense_options_api(x_sync_token:str=Header(default="")):
     require_token(x_sync_token); return _expense_call(expense_options)
+
+@app.get("/api/v1/expense/missing")
+def expense_missing_api(x_sync_token:str=Header(default="")):
+    """Ids of the transactions (since the start date) that are not in Expense yet: the phone draws a dot on them."""
+    require_token(x_sync_token); return expense_missing_ids()
 
 @app.post("/api/v1/expense/linked")
 def expense_linked_api(payload:ExpenseLinkedRequest,x_sync_token:str=Header(default="")):

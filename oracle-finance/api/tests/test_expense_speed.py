@@ -19,6 +19,7 @@ class FakeNet:
         self.logins = 0
         self.reads = []
         self.writes = []
+        self.expenses = []  # what the fake Expense app holds: {"id", "data"}
         self.groups = [{"id": "g1", "data": {"name": "Home", "members": ["a", "b"]}, "deleted": False}]
         self.refuse_next_read = False
 
@@ -28,6 +29,11 @@ class FakeNet:
             return {"access_token": f"t{self.logins}", "expires_in": 3600}
         if method == "POST" and "/rest/v1/records" in url:
             self.writes.append(body)
+            import json as _json
+            for item in _json.loads(body):
+                self.expenses = [e for e in self.expenses if e["id"] != item["id"]]
+                if not item.get("deleted"):
+                    self.expenses.append({"id": item["id"], "data": item["data"]})
             return None
         if "/rest/v1/records" in url:
             if self.refuse_next_read:
@@ -42,6 +48,8 @@ class FakeNet:
             if coll == "people":
                 return [{"id": "a", "data": {"name": "A", "isUser": True}, "deleted": False},
                         {"id": "b", "data": {"name": "B", "isUser": True}, "deleted": False}]
+            if coll == "expenses":
+                return [{"id": e["id"], "data": e["data"], "deleted": False} for e in self.expenses]
             return []
         if method == "POST" and "/rest/v1/records" in url:
             self.writes.append(body)
@@ -192,3 +200,80 @@ def test_linked_ids_say_which_transactions_are_already_in_expense(net, tmp_path,
     assert S.linked_ids(["sms:one", "sms:nope"]) == ["sms:one"]
     S.remove_expense("sms:one")
     assert S.linked_ids(["sms:one"]) == []
+
+
+def _ledger_with_debits(tmp_path, monkeypatch):
+    from app import db
+    from app import ledger as L
+    from tests.test_self_transfer import sms_debit
+
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "missing.db"))
+    db.init_db()
+    since = S.track_from_ms("2026-11-25")
+    L.set_balance("axis", "Axis", "INR", "BANK_ACCOUNT", "AXIS", "1111", 10_000_000)
+    L.set_manual_splitwise_total("INR", 0)
+    for rid, ts, amount in (("sms:old", since - 2 * 86_400_000, 11_000), ("sms:a", since + 12 * 3_600_000, 21_000),
+                            ("sms:b", since + 13 * 3_600_000, 22_000), ("sms:c", since + 14 * 3_600_000, 23_000)):
+        L.sync_transaction(sms_debit(ts=ts, amount=amount, id=rid))
+    L.rebuild_manual_splitwise_total()
+
+
+def test_missing_ids_cover_only_spends_since_the_start_date_not_added_and_not_skipped(net, tmp_path, monkeypatch):
+    _ledger_with_debits(tmp_path, monkeypatch)
+    S.options()
+    first = S.missing_ids()
+    assert first["configured"] and first["since"] == "2026-11-25"
+    assert sorted(first["ids"]) == ["sms:a", "sms:b", "sms:c"]  # nothing before 25 Nov
+    S.add_expense(["sms:a"], "chai", "g1", "a")
+    assert sorted(S.missing_ids()["ids"]) == ["sms:b", "sms:c"]
+    S.mark_handled("sms:b")
+    assert S.missing_ids()["ids"] == ["sms:c"]
+    S.mark_handled("sms:b", False)
+    assert sorted(S.missing_ids()["ids"]) == ["sms:b", "sms:c"]
+
+
+def test_an_entry_deleted_inside_the_expense_app_comes_back_as_missing(net, tmp_path, monkeypatch):
+    _ledger_with_debits(tmp_path, monkeypatch)
+    S.options()
+    S.add_expense(["sms:a"], "chai", "g1", "a")
+    S._refresh_remote_ledger_ids(S.settings())  # the copy of what the Expense app holds is now known
+    assert "sms:a" not in S.missing_ids()["ids"]
+    assert S.missing_ids()["checkedAgainstExpense"] is True
+
+    net.expenses.clear()  # deleted in the Expense app itself
+    S._refresh_remote_ledger_ids(S.settings())
+    assert "sms:a" in S.missing_ids()["ids"]
+
+    S.add_expense(["sms:a"], "chai again", "g1", "a")  # added again: never flickers back to missing
+    assert "sms:a" not in S.missing_ids()["ids"]
+
+
+def test_removing_from_expense_makes_the_transaction_missing_at_once(net, tmp_path, monkeypatch):
+    _ledger_with_debits(tmp_path, monkeypatch)
+    S.options()
+    S.add_expense(["sms:a"], "chai", "g1", "a")
+    S._refresh_remote_ledger_ids(S.settings())
+    S.remove_expense("sms:a")
+    assert "sms:a" in S.missing_ids()["ids"]
+
+
+def test_a_duplicate_copy_of_a_missing_transaction_is_listed_too(net, tmp_path, monkeypatch):
+    from app import ledger as L
+    from app.db import connection
+    from tests.test_self_transfer import sms_debit
+
+    _ledger_with_debits(tmp_path, monkeypatch)
+    L.sync_transaction(sms_debit(ts=S.track_from_ms("2026-11-25") + 15 * 3_600_000, amount=24_000, id="sms:copy"))
+    with connection() as conn:
+        conn.execute("UPDATE transactions SET duplicate_of='sms:c' WHERE id='sms:copy'")
+    S.options()
+    ids = S.missing_ids()["ids"]
+    assert "sms:c" in ids and "sms:copy" in ids
+
+
+def test_not_configured_means_no_dots(monkeypatch):
+    for k in ("EXPENSE_SUPABASE_URL", "EXPENSE_SUPABASE_KEY", "EXPENSE_EMAIL", "EXPENSE_PASSWORD",
+              "SPLITS_SUPABASE_URL", "SPLITS_SUPABASE_KEY", "SPLITS_EMAIL", "SPLITS_PASSWORD"):
+        monkeypatch.delenv(k, raising=False)
+    out = S.missing_ids()
+    assert out["configured"] is False and out["ids"] == []

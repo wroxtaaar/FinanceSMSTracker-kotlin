@@ -103,6 +103,7 @@ class MainActivity : AppCompatActivity() {
             if (intent.action == SmsReceiver.ACTION_TRANSACTION_DATA_CHANGED) {
                 loadTransactions()
                 loadOracleSummary()
+                refreshExpenseMissingSoon()
             }
         }
     }
@@ -217,6 +218,7 @@ class MainActivity : AppCompatActivity() {
         recyclerView.adapter = adapter
         setupExpenseSelection()
         setupExpenseQueue()
+        setupExpenseDots()
         setupMultiDelete()
 
         buttonOpenNotificationSettings.setOnClickListener {
@@ -267,6 +269,7 @@ class MainActivity : AppCompatActivity() {
     private val updatePollTask = object : Runnable {
         override fun run() {
             AppUpdateChecker.check(this@MainActivity)
+            refreshExpenseMissing() // also catches entries deleted inside the Expense app
             updatePoll.postDelayed(this, 2 * 60_000L)
         }
     }

@@ -16,6 +16,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.RecyclerView
 import com.example.financesmstracker.R
 import com.example.financesmstracker.data.Transaction
+import com.example.financesmstracker.integration.ExpenseMissingLogic
 import com.example.financesmstracker.integration.FinanceSyncClient
 import com.example.financesmstracker.parser.AccountType
 import com.example.financesmstracker.AppTheme
@@ -60,7 +61,28 @@ class TransactionAdapter(
     fun setPending(states: Map<Long, Boolean>) {
         if (states == pendingStates) return
         pendingStates = states
+        recomputeDots()
         notifyDataSetChanged()
+    }
+
+    /**
+     * The small amber dot beside the time of a transaction that should be in Expense and is not. Rows that are
+     * already in Expense get nothing, so the list stays clean and the dots are exactly what is left to add.
+     * [oracleIdResolver] gives a function from a row to the id the server knows it by (read once per refresh).
+     */
+    var oracleIdResolver: (() -> ((Transaction) -> String))? = null
+    private var missingServerIds: Set<String> = emptySet()
+    private var dotRows: Set<Long> = emptySet()
+
+    fun setMissing(serverIds: Set<String>) {
+        missingServerIds = serverIds
+        recomputeDots()
+        notifyDataSetChanged()
+    }
+
+    private fun recomputeDots() {
+        val idOf = oracleIdResolver?.invoke() ?: return
+        dotRows = ExpenseMissingLogic.dotRows(transactions.map { it.id to idOf(it) }, missingServerIds, pendingStates.keys)
     }
 
     /** Long-press selects rows (to send several to Expense as one expense); taps then toggle. */
@@ -241,7 +263,22 @@ class TransactionAdapter(
         holder.subtitle.text = listOf(category, account.takeIf { it.isNotBlank() }, how)
             .filterNotNull().joinToString(" · ")
 
-        holder.dateTime.text = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(tx.timestamp))
+        val timeText = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(tx.timestamp))
+        holder.dateTime.text = timeText
+        if (tx.id in dotRows) {
+            val density = holder.itemView.resources.displayMetrics.density
+            val dot = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.parseColor("#E0A31E"))
+                setSize((7 * density).toInt(), (7 * density).toInt())
+            }
+            holder.dateTime.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null)
+            holder.dateTime.compoundDrawablePadding = (6 * density).toInt()
+            holder.dateTime.contentDescription = "$timeText, not in Expense yet"
+        } else {
+            holder.dateTime.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, null)
+            holder.dateTime.contentDescription = null
+        }
 
         val last = position == rows.size - 1 || rows[position + 1] !is Transaction
         // Calm Teal rows are borderless; Dark Ledger and Warm Paper separate rows with a hairline.
@@ -263,6 +300,7 @@ class TransactionAdapter(
     fun updateData(newTransactions: List<Transaction>) {
         transactions = newTransactions
         rows = build(newTransactions)
+        recomputeDots()
         val ids = newTransactions.map { it.id }.toSet()
         if (selected.retainAll(ids)) onSelectionChanged(selected.size)
         notifyDataSetChanged()

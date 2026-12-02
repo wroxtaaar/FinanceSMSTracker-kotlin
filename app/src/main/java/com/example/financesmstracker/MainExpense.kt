@@ -19,6 +19,7 @@ import com.example.financesmstracker.integration.OracleIds
 import com.example.financesmstracker.integration.ExpenseLink
 import com.example.financesmstracker.integration.ExpenseLinkedCache
 import com.example.financesmstracker.integration.ExpenseLinkedLogic
+import com.example.financesmstracker.integration.ExpenseMissingCache
 import com.example.financesmstracker.integration.ExpensePendingLogic
 import com.example.financesmstracker.integration.ExpensePendingQueue
 import com.example.financesmstracker.integration.PendingExpense
@@ -101,6 +102,9 @@ internal fun MainActivity.setupExpenseQueue() {
             runOnUiThread {
                 refreshExpensePending()
                 if (error == null) {
+                    ExpenseMissingCache.remove(this@setupExpenseQueue, item.oracleIds)
+                    adapter.setMissing(ExpenseMissingCache.all(this@setupExpenseQueue))
+                    refreshExpenseMissing()
                     Toast.makeText(this@setupExpenseQueue, "Added to Expense", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(
@@ -123,6 +127,40 @@ internal fun MainActivity.setupExpenseQueue() {
 internal fun MainActivity.resumeExpenseQueue() {
     refreshExpensePending()
     ExpensePendingQueue.retryNow(this)
+    refreshExpenseMissing()
+}
+
+private val missingRefreshHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+/** Draws the dots from what is saved on the phone, then asks the server for the current list. */
+internal fun MainActivity.setupExpenseDots() {
+    adapter.oracleIdResolver = {
+        val scheme = com.example.financesmstracker.integration.OracleIds.scheme(this)
+        val idOf: (Transaction) -> String = { tx -> FinanceSyncBridge.oracleVoidId(tx.id, tx.smsHash, scheme) }
+        idOf
+    }
+    adapter.setMissing(ExpenseMissingCache.all(this))
+}
+
+/** Asks the server which transactions are still missing from Expense and redraws the dots. */
+internal fun MainActivity.refreshExpenseMissing() {
+    if (!beginAction("expense-missing")) return
+    Thread {
+        val result = FinanceSyncClient(this).fetchExpenseMissing()
+        runOnUiThread {
+            endAction("expense-missing")
+            result.onSuccess { missing ->
+                ExpenseMissingCache.replace(this, if (missing.configured) missing.ids else emptySet())
+                adapter.setMissing(ExpenseMissingCache.all(this))
+            }
+        }
+    }.start()
+}
+
+/** A new transaction was just stored: give the phone a moment to send it to the server, then look again. */
+internal fun MainActivity.refreshExpenseMissingSoon() {
+    missingRefreshHandler.removeCallbacksAndMessages(null)
+    missingRefreshHandler.postDelayed({ refreshExpenseMissing() }, 6_000L)
 }
 
 internal fun MainActivity.releaseExpenseQueue() {
@@ -166,6 +204,7 @@ internal fun MainActivity.setupExpenseButtons(dialogView: View, tx: Transaction,
                 runOnUiThread {
                     skip.isEnabled = true
                     fresh?.let { render(it) }
+                    refreshExpenseMissing() // a skipped transaction loses its dot; an un-skipped one gets it back
                 }
             }
         }
@@ -273,6 +312,7 @@ internal fun MainActivity.showAddToExpenseDialog(
                 runOnUiThread {
                     result.onSuccess {
                         ExpenseLinkedCache.markUnlinked(this@showAddToExpenseDialog, ids)
+                        refreshExpenseMissing() // it is missing from Expense again
                         Toast.makeText(this@showAddToExpenseDialog, "Removed from Expense", Toast.LENGTH_SHORT).show()
                         sheet.dismiss()
                         onDone()
