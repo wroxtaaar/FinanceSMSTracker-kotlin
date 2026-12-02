@@ -250,3 +250,15 @@ def test_spend_after_the_bill_stays_in_active_spend_when_balance_is_raised():
     _bill("stmt", 10_000_000, observed=T0)  # re-reading is stable
     with connection() as conn:
         assert conn.execute("SELECT balance_minor FROM accounts WHERE id='c1012'").fetchone()[0] == 11_079_600
+
+
+def test_a_cred_whatsapp_bill_sets_the_bill_but_cannot_override_the_statement_email_or_pdf():
+    _card()
+    assert _bill("wa-1", 185400, source="WHATSAPP_NOTIFICATION")["status"] == "APPLIED"
+    assert _bill_balance() == 185400
+    # The same statement read from the e-mail replaces it (stronger source) ...
+    assert _bill("mail-1", 185400, observed=T0 + 1000, source="GMAIL")["status"] == "APPLIED"
+    # ... and a later, different WhatsApp figure for the same statement cannot push it back.
+    weaker = _bill("wa-2", 99900, observed=T0 + 2000, source="WHATSAPP_NOTIFICATION")
+    assert weaker["status"] != "APPLIED"
+    assert _bill_balance() == 185400

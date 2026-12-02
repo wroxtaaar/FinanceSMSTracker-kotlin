@@ -327,6 +327,9 @@ _BILL_SOURCE_PRIORITY = {
     "GMAIL_STATEMENT_PDF": 400,
     "GMAIL": 300,
     "SMS": 200,
+    # CRED's WhatsApp "smart statement" / due-date messages quote the bank's own bill amount. They rank below
+    # the statement e-mail, PDF and SMS, but above the short Gmail notification text.
+    "WHATSAPP_NOTIFICATION": 150,
     "GMAIL_NOTIFICATION": 100,
 }
 _SAME_STATEMENT_WINDOW_MS = 24 * 60 * 60 * 1000

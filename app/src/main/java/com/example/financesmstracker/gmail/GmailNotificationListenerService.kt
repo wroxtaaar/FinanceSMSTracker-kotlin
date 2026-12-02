@@ -93,6 +93,16 @@ class GmailNotificationListenerService : NotificationListenerService() {
         }.onFailure { error ->
             Log.e(TAG, "Could not inspect active Gmail notifications", error)
         }
+        // A CRED bill that arrived while this listener was not connected is still on the shelf.
+        runCatching {
+            getActiveNotifications()
+                .filter { it.packageName in WhatsAppCredBills.PACKAGES }
+                .forEach { sbn ->
+                    notificationExecutor.execute {
+                        runCatching { WhatsAppCredBills.handle(applicationContext, sbn) }
+                    }
+                }
+        }
     }
 
     override fun onDestroy() {
@@ -112,6 +122,15 @@ class GmailNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        if (sbn.packageName in WhatsAppCredBills.PACKAGES) {
+            // Only CRED's chat is read; every other WhatsApp chat is dropped inside, before any text is looked at.
+            notificationExecutor.execute {
+                runCatching { WhatsAppCredBills.handle(applicationContext, sbn) }
+                    .onFailure { Log.e(TAG, "WhatsApp CRED bill notification failed", it) }
+            }
+            return
+        }
+
         if (sbn.packageName == MessagesCardPaymentNotifications.PACKAGE) {
             notificationExecutor.execute {
                 runCatching { MessagesCardPaymentNotifications.handle(applicationContext, sbn) }
