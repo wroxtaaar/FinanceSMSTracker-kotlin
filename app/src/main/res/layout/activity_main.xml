@@ -107,6 +107,29 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/buttonOpenNotificationSettings">
 
+        <LinearLayout
+            android:id="@+id/gmailSyncStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <ProgressBar
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:indeterminate="true" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="Gmail sync in progress — other app actions may be delayed"
+                android:textColor="?attr/heroMuted"
+                android:textSize="12sp" />
+        </LinearLayout>
+
         <TextView
             android:id="@+id/textViewOracleStatus"
             android:layout_width="wrap_content"
