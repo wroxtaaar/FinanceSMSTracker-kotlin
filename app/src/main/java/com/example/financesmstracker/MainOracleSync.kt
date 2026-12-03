@@ -47,6 +47,9 @@ internal fun MainActivity.restoreHistoryFromServer() {
                 loadOracleSummary()
                 loadTransactions()
             }.onFailure { error ->
+                gmailSyncStatus.visibility = android.view.View.GONE
+                buttonGmailSync.isEnabled = true
+                buttonGmailSync.text = "Sync Gmail"
                 Toast.makeText(
                     this@restoreHistoryFromServer,
                     "Restore failed: " + (error.message ?: "Unavailable"),
@@ -364,14 +367,12 @@ internal fun MainActivity.showOracleSettingsDialog() {
 internal fun MainActivity.triggerManualGmailSync() {
     buttonGmailSync.isEnabled = false
     buttonGmailSync.text = "Syncing..."
+    gmailSyncStatus.visibility = android.view.View.VISIBLE
 
     oracleExecutor.execute {
         val result = FinanceSyncClient(this@triggerManualGmailSync).triggerGmailSync()
 
         runOnUiThread {
-            buttonGmailSync.isEnabled = true
-            buttonGmailSync.text = "Sync Gmail"
-
             result.onSuccess { summary ->
                 com.example.financesmstracker.receiver.SmsHandlingLog.saveGmailScan(
                     this@triggerManualGmailSync,
@@ -444,10 +445,16 @@ internal fun MainActivity.syncOracleGmailTransactions() {
                 if (changed > 0) {
                     loadTransactions()
                 }
+                gmailSyncStatus.visibility = android.view.View.GONE
+                buttonGmailSync.isEnabled = true
+                buttonGmailSync.text = "Sync Gmail"
             }.onFailure {
                 // The local transaction list remains usable when Oracle is
                 // temporarily unavailable. The next resume or Gmail sync
                 // retries the pull.
+                gmailSyncStatus.visibility = android.view.View.GONE
+                buttonGmailSync.isEnabled = true
+                buttonGmailSync.text = "Sync Gmail"
             }
         }
     }
