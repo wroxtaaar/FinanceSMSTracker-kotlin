@@ -75,6 +75,7 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var textViewEmiNote: TextView
     internal lateinit var buttonOracleSettings: Button
     internal lateinit var buttonGmailSync: Button
+    internal lateinit var gmailSyncStatus: View
     internal lateinit var buttonReviewReconcile: Button
     internal lateinit var buttonEditSplitwise: Button
     internal lateinit var buttonEditBankAccounts: Button
@@ -169,6 +170,7 @@ class MainActivity : AppCompatActivity() {
         textViewEmiNote = findViewById(R.id.textViewEmiNote)
         buttonOracleSettings = findViewById(R.id.buttonOracleSettings)
         buttonGmailSync = findViewById(R.id.buttonGmailSync)
+        gmailSyncStatus = findViewById(R.id.gmailSyncStatus)
         buttonReviewReconcile = findViewById(R.id.buttonReviewReconcile)
         findViewById<Button>(R.id.buttonSmsLog).setOnClickListener { showSmsHandlingLog() }
         buttonEditSplitwise = findViewById(R.id.buttonEditSplitwise)
@@ -198,7 +200,12 @@ class MainActivity : AppCompatActivity() {
         buttonGmailSync.isEnabled = true
         buttonGmailSync.text = "Sync Gmail"
         buttonGmailSync.setOnClickListener {
-            triggerManualGmailSync()
+            AlertDialog.Builder(this)
+                .setTitle("Sync Gmail?")
+                .setMessage("Gmail sync can take a while and temporarily make the rest of the app unresponsive. Start it now?")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Sync now") { _, _ -> triggerManualGmailSync() }
+                .show()
         }
 
         buttonReviewReconcile.setOnClickListener {
