@@ -18,6 +18,14 @@ object CardBillStatementParser {
         Regex("""(?is)(?:total\s+amount|total\s+amt)\s*[:\-]?\s*(?:INR|Rs\.?|₹)\s*(?:Dr\.?|CR\.?|:)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)""")
     )
 
+    // Bank bill alert: "INR 47508.00 due on your Indusind Bank Credit Card XX3526 by 23/12/26. Min. Due: INR 951.00."
+    // It has no "bill"/"statement" word, so it is recognised by this exact shape instead. The amount must sit right
+    // before "due on your ... credit card", so the minimum due is never read and a credit balance
+    // ("INR 0.00 CR due on your ...") never matches.
+    private val dueOnCardRegex = Regex(
+        """(?is)(?:INR|Rs\.?|₹)\s*([0-9][0-9,]*(?:\.\d{1,2})?)\s*(?:Dr\.?\s+)?due\s+on\s+your\b.{0,60}?credit\s+card\b"""
+    )
+
     private val cardRegex = Regex(
         """(?i)(?:credit\s+card\s+(?:no\.?|number|ending(?:\s+in)?)|card\s+(?:no\.?|number|ending(?:\s+in)?))[^0-9]{0,30}(?:X{1,8}|\*{1,8})?\s*(\d{2,4})\b"""
     )
@@ -43,9 +51,10 @@ object CardBillStatementParser {
             Regex("""\b(?:statement|bill|total\s+amount\s+due|total\s+amt)\b""").containsMatchIn(lower) &&
                 Regex("""\b(?:due|generated|amount\s+due)\b""").containsMatchIn(lower)
 
-        if (!statementSignal) return null
+        val dueOnCard = dueOnCardRegex.find(text)
+        if (!statementSignal && dueOnCard == null) return null
 
-        val amountMatch = amountPatterns.firstNotNullOfOrNull { it.find(text) } ?: return null
+        val amountMatch = dueOnCard ?: amountPatterns.firstNotNullOfOrNull { it.find(text) } ?: return null
         val amountPaise = runCatching {
             BigDecimal(amountMatch.groupValues[1].replace(",", ""))
                 .setScale(2, RoundingMode.HALF_UP)

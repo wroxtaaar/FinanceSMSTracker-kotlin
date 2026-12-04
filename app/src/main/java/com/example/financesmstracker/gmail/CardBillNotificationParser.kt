@@ -13,11 +13,13 @@ data class CardBillNotification(
 object CardBillNotificationParser {
     private val amountPatterns = listOf(
         Regex("""(?is)total\s+amount\s+due.{0,160}?(?:INR|Rs\.?|₹)\s*(?:Dr\.?|CR\.?|:)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)"""),
-        Regex("""(?is)total\s+amt\s*[:\-]?\s*(?:INR|Rs\.?|₹)\s*(?:Dr\.?|CR\.?|:)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)""")
+        Regex("""(?is)total\s+amt\s*[:\-]?\s*(?:INR|Rs\.?|₹)\s*(?:Dr\.?|CR\.?|:)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)"""),
+        // IndusInd: "Total Due:\n₹ 47508.00 DR". Only the "Total Due" label is read, never "Minimum Due".
+        Regex("""(?is)\btotal\s+due\s*[:\-]?\s*(?:INR|Rs\.?|₹)\s*(?:Dr\.?|CR\.?|:)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)""")
     )
 
     private val cardRegex = Regex(
-        """(?i)\b(?:credit\s+card|card)(?:\s+statement)?\s+(?:no\.?|number|ending(?:\s+in)?)\s*(?:X{1,8}|\*{1,8})?\s*[- ]?(\d{2,4})\b"""
+        """(?i)\b(?:credit\s+card|card)(?:\s+statement)?\s+(?:no\.?|number|ending(?:\s+in)?)\s*[-:]?\s*(?:(?:X{1,8}|\*{1,8})[\s-]*)*(\d{2,4})\b"""
     )
 
     private val bankRegexes = listOf(
@@ -55,7 +57,7 @@ object CardBillNotificationParser {
                         .setScale(2, RoundingMode.HALF_UP)
                         .movePointRight(2)
                         .longValueExact()
-                }.getOrNull()
+                }.getOrNull()?.takeIf { it > 0L } // a nil statement owes nothing; fall back to the Gmail pass
             }
         }
 

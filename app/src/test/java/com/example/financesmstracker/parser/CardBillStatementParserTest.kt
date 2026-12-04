@@ -126,4 +126,58 @@ class CardBillStatementParserTest {
         )
         assertNull(result)
     }
+
+    @Test
+    fun parsesIndusindBillDueSms() {
+        val result = CardBillStatementParser.parse(
+            "AX-INDUSB-S",
+            "INR 47508.00 due on your Indusind Bank Credit Card XX3526 by 23/12/26. Min. Due: INR 951.00. " +
+                "If dues unpaid or over limit, click here to pay online immediately: " +
+                "https://pay.billdesk.com/cardnet-instapay/induscard or via the Mobile App: " +
+                "https://indieapp-prod.onelink.me/QNjJ/imiiacf7"
+        )
+
+        assertNotNull(result)
+        assertEquals(4750800L, result!!.amountPaise)
+        assertEquals("INDUSIND", result.bank)
+        assertEquals("3526", result.accountLastFour)
+    }
+
+    @Test
+    fun parsesCredIndusindBillGeneratedSms() {
+        val result = CardBillStatementParser.parse(
+            "JK-CREDIN-S",
+            "Your credit card bill for IndusInd Bank XXXX-3526 has been generated.\n\n" +
+                "Total amount: INR 47,508.00\nDue date: December 23, 2026\n\n" +
+                "Tap on the link to pay: https://link.cred.club/CREDIN/link/G8My__30 and avoid late payment fees. - CRED"
+        )
+
+        assertNotNull(result)
+        assertEquals(4750800L, result!!.amountPaise)
+        assertEquals("INDUSIND", result.bank)
+        assertEquals("3526", result.accountLastFour)
+    }
+
+    @Test
+    fun indusindNilDueSmsIsNotABill() {
+        val result = CardBillStatementParser.parse(
+            "AX-INDUSB-S",
+            "INR 0.00 CR due on your Indusind Bank Credit Card XX3526 by 23/11/26. Min. Due: INR 0.00. " +
+                "If dues unpaid or over limit, click here to pay online immediately: " +
+                "https://pay.billdesk.com/cardnet-instapay/induscard"
+        )
+
+        assertNull(result)
+    }
+
+    @Test
+    fun indusindLoanOfferSmsIsNotABill() {
+        assertNull(
+            CardBillStatementParser.parse(
+                "AX-INDUSB-S",
+                "CUSTOMER UPDATE Your Credit Card is ready with a Loan Against Credit Limit. " +
+                    "Check details of service: https://inbl.in/INDUSB/MN1za2ELtY - IndusInd Bank"
+            )
+        )
+    }
 }
