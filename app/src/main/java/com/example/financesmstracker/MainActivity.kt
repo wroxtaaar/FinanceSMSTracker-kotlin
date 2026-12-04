@@ -200,7 +200,7 @@ class MainActivity : AppCompatActivity() {
         buttonGmailSync.isEnabled = true
         buttonGmailSync.text = "Sync Gmail"
         buttonGmailSync.setOnClickListener {
-            AlertDialog.Builder(this)
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle("Sync Gmail?")
                 .setMessage("Gmail sync can take a while and temporarily make the rest of the app unresponsive. Start it now?")
                 .setNegativeButton("Cancel", null)

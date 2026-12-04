@@ -62,6 +62,16 @@ _REJECT_INFO_ONLY = re.compile(
 )
 
 
+# What a real alert says. Used to let an alert that carries a promotional banner through; narrower than
+# _TRANSACTION_SIGNAL on purpose: marketing copy says "purchase" and "transactions" too.
+_STRONG_TRANSACTION_SIGNAL = re.compile(
+    r"\bdebited\b|\bcredited\b|\bspent\b|purchase\s+of|payment\s+(?:of|received|successful)|"
+    r"card\s+(?:payment|charged)|cash\s+withdrawal|upi\s+(?:transaction|payment)|"
+    r"transaction\s+(?:alert|of|on\s+your|amount|id|ref)|used\s+for\s+(?:a\s+)?transaction|\bwithdrawn\b",
+    re.I,
+)
+
+
 _TRANSACTION_SIGNAL = re.compile(
     r"transaction|debited|credited|spent|purchase|withdrawn|"
     r"payment\s+(?:of|received|successful)|card\s+(?:payment|charged)|"
@@ -91,9 +101,43 @@ def _sender_domain_is_known_bank(bank, sender):
                for allowed in _BANK_SENDER_DOMAINS.get(bank, ()))
 
 
+# Marketing campaigns ("Get Flipkart e-Voucher on Your SBI Credit Card Spends": "Shop for at least Rs.5000 each
+# across 2 transactions with your SBI Credit Card XX7345 ...") quote a spend threshold, a card and the word
+# "transactions", which is everything a spend alert contains. Wording that only campaigns use rejects them,
+# unless the mail also says a spend really happened.
+_PROMO_CAMPAIGN = re.compile(
+    r"e-?vouchers?|e-?gift|gift\s+vouchers?|offer\s+period|during\s+the\s+offer|shop\s+for\s+at\s+least|"
+    r"validity\s*:\s*\d{1,2}\s*[a-z]{3}|"
+    r"(?:spend|shop)\s+(?:at\s+least\s+)?(?:rs\.?|inr|\u20b9)\s*[0-9,]+\s+(?:each|across|and\s+get|to\s+get|or\s+more)",
+    re.I,
+)
+_COMPLETED_SPEND = re.compile(
+    r"\b(?:was|were|has\s+been|have\s+been|is)\s+(?:debited|spent|charged|used\s+for)\b|"
+    r"\b(?:debited|spent)\s+(?:on|at|from|for)\b|\bwithdrawn\s+from\b|\btransaction\s+on\s+your\b",
+    re.I,
+)
+
+# "offers@offers.sbicard.com" is the bank's marketing arm, not an alert sender, even though it sits under the
+# bank's domain.
+_MARKETING_SENDER_WORDS = frozenset({
+    "offers", "offer", "promo", "promos", "promotion", "promotions", "promotional",
+    "marketing", "campaign", "campaigns", "newsletter", "newsletters", "deals", "edm",
+})
+
+
+def _marketing_sender(sender):
+    match = re.search(r"[\w.+-]+@[\w.-]+", sender or "")
+    if not match:
+        return False
+    local, domain = match.group(0).lower().rsplit("@", 1)
+    return local in _MARKETING_SENDER_WORDS or domain.split(".")[0] in _MARKETING_SENDER_WORDS
+
+
 def _hard_reject_email(subject, text):
     combined = f"{subject}\n{text}"
     if AUTOPAY_NOTICE_SUBJECT.search(subject or ""):
+        return True
+    if _PROMO_CAMPAIGN.search(combined) and not _COMPLETED_SPEND.search(combined):
         return True
     # Real bank transaction emails often contain promotional banners and
     # security disclaimers (for example "Apply Now", "Click here", "OTP", or
@@ -101,7 +145,7 @@ def _hard_reject_email(subject, text):
     # Keep the negative-state check strict so failed/declined/pending messages
     # still cannot become transactions.
     info_only = _REJECT_INFO_ONLY.search(combined)
-    has_transaction_signal = _TRANSACTION_SIGNAL.search(combined)
+    has_transaction_signal = _STRONG_TRANSACTION_SIGNAL.search(combined)
     return bool(
         _REJECT_NOT_COMPLETED.search(combined) or
         (
@@ -534,7 +578,7 @@ def parse_bank_email(message):
     sender=_email_sender(headers)
     combined=f"{subject}\n{text}"
 
-    if _hard_reject_email(subject, text):
+    if _marketing_sender(sender) or _hard_reject_email(subject, text):
         return None
 
     amount, txn_currency = _transaction_amount(combined)

@@ -86,6 +86,42 @@ def _repair_autopay_notice_transactions():
     return repaired
 
 
+def _repair_promotional_transactions():
+    """Void Gmail rows that a marketing e-mail was wrongly read as a spend.
+
+    "Get Flipkart e-Voucher on Your SBI Credit Card Spends" says "Shop for at least Rs.5000 each across 2
+    transactions with your SBI Credit Card XX7345", and older parsers booked that threshold as a ₹5,000 card
+    spend. Anything that came from a marketing sender is voided; a debit whose subject is campaign wording is too.
+    The parser now rejects both, so the voided row is not recreated.
+    """
+    from .gmail_parsing import _COMPLETED_SPEND, _PROMO_CAMPAIGN, _marketing_sender
+
+    repaired = 0
+    with connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT DISTINCT t.id AS transaction_id, t.type AS type, gm.sender AS sender, gm.subject AS subject
+            FROM transactions t
+            JOIN evidence e ON e.transaction_id = t.id AND e.source_type = 'GMAIL'
+            JOIN gmail_messages gm
+              ON (gm.id = e.source_id OR e.source_id LIKE 'imap:%:' || gm.id)
+            WHERE t.id LIKE 'gmail:%' AND t.status = 'ACTIVE'
+            """
+        ).fetchall()
+    for row in rows:
+        subject = row["subject"] or ""
+        promo_subject = (
+            row["type"] == "DEBIT"
+            and bool(_PROMO_CAMPAIGN.search(subject))
+            and not _COMPLETED_SPEND.search(subject)
+        )
+        if not (_marketing_sender(row["sender"]) or promo_subject):
+            continue
+        if void_transaction(row["transaction_id"]).get("status") == "VOIDED":
+            repaired += 1
+    return repaired
+
+
 def _repair_legacy_axis_credit_direction_conflicts():
     """Retire old Axis Gmail rows that were parsed as debits from credit alerts.
 

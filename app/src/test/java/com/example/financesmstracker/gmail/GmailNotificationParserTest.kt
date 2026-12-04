@@ -241,4 +241,28 @@ class GmailNotificationParserTest {
         assertEquals(TransactionType.DEBIT, result!!.transactionType)
         assertEquals(4_750_800L, result.amountPaise)
     }
+
+    @Test
+    fun aBankMarketingCampaignIsNotASpend() {
+        val promo = GmailNotificationParser.parse(
+            "SBI Card",
+            "Get Flipkart e-Voucher on Your SBI Credit Card Spends",
+            "Shop for at least Rs.5000 each across 2 transactions with your SBI Credit Card XX7345 during the offer period and get a purchase reward",
+            null
+        )
+        assertNull(promo)
+    }
+
+    @Test
+    fun aRealSpendAlertThatMentionsAnOfferIsStillRead() {
+        val result = GmailNotificationParser.parse(
+            "Transaction Alert from SBI Card",
+            "Rs.5000.00 spent on your SBI Credit Card XX7345 at BPCL on 30/11/26. Shop for at least Rs.5000 each across 2 transactions during the offer period.",
+            null,
+            null
+        )
+        assertNotNull(result)
+        assertEquals(500_000L, result!!.amountPaise)
+        assertEquals(TransactionType.DEBIT, result.transactionType)
+    }
 }

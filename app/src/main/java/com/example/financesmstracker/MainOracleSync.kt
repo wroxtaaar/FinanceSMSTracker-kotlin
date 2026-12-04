@@ -392,6 +392,9 @@ internal fun MainActivity.triggerManualGmailSync() {
             }.onFailure { error ->
                 // A 403 here means Gmail is switched off on the Oracle server
                 // (GMAIL_ENABLED in its .env).
+                gmailSyncStatus.visibility = android.view.View.GONE
+                buttonGmailSync.isEnabled = true
+                buttonGmailSync.text = "Sync Gmail"
                 Toast.makeText(
                     this@triggerManualGmailSync,
                     "Gmail sync failed: " + (error.message ?: "Unavailable"),

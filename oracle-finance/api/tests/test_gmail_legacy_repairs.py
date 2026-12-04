@@ -692,18 +692,18 @@ def test_repair_legacy_gmail_merchant_values_replaces_axis_disclaimer():
     assert tx["merchant_or_payee"] == "ABDUL WASIQ"
 
 
-def _insert_gmail_row(mid, subject, amount_minor):
+def _insert_gmail_row(mid, subject, amount_minor, sender="alerts@axis.bank.in", bank="AXIS", last4="9206"):
     with connection() as conn:
         conn.execute(
             "INSERT INTO gmail_messages (id,thread_id,internal_date,sender,subject,fingerprint,status,created_at)"
             " VALUES (?,?,?,?,?,?,?,?)",
-            (mid, "t-" + mid, 1950000000000, "alerts@axis.bank.in", subject, "fp-" + mid, "PARSED", 1950000000000),
+            (mid, "t-" + mid, 1950000000000, sender, subject, "fp-" + mid, "PARSED", 1950000000000),
         )
         conn.execute(
             "INSERT INTO transactions (id,amount_minor,currency,type,payment_method,account_type,bank,"
             "merchant_or_payee,account_last4,reference,timestamp,category,confidence,duplicate_of,status,created_at)"
             " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            ("gmail:" + mid, amount_minor, "INR", "DEBIT", "CARD", "CREDIT_CARD", "AXIS", None, "9206",
+            ("gmail:" + mid, amount_minor, "INR", "DEBIT", "CARD", "CREDIT_CARD", bank, None, last4,
              None, 1950000000000, "GROCERIES", 0.95, None, "ACTIVE", 1950000000000),
         )
         conn.execute(
@@ -736,3 +736,54 @@ def test_autopay_activation_email_is_not_a_spend_and_the_old_row_is_voided():
         status = {r["id"]: r["status"] for r in conn.execute(
             "SELECT id,status FROM transactions WHERE id IN ('gmail:autopay-old','gmail:real-spend')")}
     assert status == {"gmail:autopay-old": "VOIDED", "gmail:real-spend": "ACTIVE"}
+
+
+SBI_PROMO_SUBJECT = "Get Flipkart e-Voucher on Your SBI Credit Card Spends"
+SBI_PROMO_BODY = (
+    "Having trouble viewing this e-mail? View this message in your browser. REWARDS ARE JUST A PURCHASE AWAY! "
+    "Know More. Shop for at least Rs.5000 each across 2 transactions with your SBI Credit Card XX7345 during the "
+    "offer period and get FLIPKART E-GIFT VOUCHER* \u20b9500. Validity: 27 NOV'26 to 26 DEC'26. Know More. "
+    "*T&C apply. Unsubscribe"
+)
+
+
+def _sbi_promo_message(sender):
+    message = _message("sbi-promo", SBI_PROMO_BODY, subject=SBI_PROMO_SUBJECT)
+    message["payload"]["headers"][1]["value"] = sender
+    return message
+
+
+def test_a_bank_marketing_campaign_is_not_a_card_spend():
+    # From the real offers sender, and also if it came from a sender that looks like the bank's alerts.
+    assert parse_bank_email(_sbi_promo_message("SBI Card <offers@offers.sbicard.com>")) is None
+    assert parse_bank_email(_sbi_promo_message("SBI Card <cards@sbicard.com>")) is None
+
+
+def test_a_real_spend_alert_that_carries_a_promotional_banner_is_still_read():
+    body = (
+        "Rs.5000.00 spent on your SBI Credit Card XX7345 at BPCL on 30/11/26. "
+        "Get a Flipkart e-Voucher: shop for at least Rs.5000 each across 2 transactions during the offer period."
+    )
+    message = _message("sbi-real", body, subject="Spend alert from SBI")
+    message["payload"]["headers"][1]["value"] = "SBI Card <donotreply@sbicard.com>"
+    parsed = parse_bank_email(message)
+    assert parsed is not None
+    transaction, _ = parsed
+    assert transaction.amountMinor == 500000 and transaction.accountLast4 == "7345" and transaction.type == "DEBIT"
+
+
+def test_the_old_promotional_row_is_voided_and_real_spends_are_kept():
+    from app.gmail_sync import _repair_promotional_transactions
+
+    _insert_gmail_row("promo-old", SBI_PROMO_SUBJECT, 500000, sender="offers@offers.sbicard.com", bank="SBI", last4="7345")
+    _insert_gmail_row("promo-subject-only", "Get Flipkart e-Voucher on your card spends", 500000,
+                      sender="cards@sbicard.com", bank="SBI", last4="7345")
+    _insert_gmail_row("promo-real-spend", "INR 50 spent on credit card no. XX9206", 5000)
+    _insert_gmail_row("real-sbi", "Transaction Alert from SBI Card", 12000, sender="donotreply@sbicard.com",
+                      bank="SBI", last4="7345")
+    assert _repair_promotional_transactions() == 2
+    with connection() as conn:
+        status = {r["id"]: r["status"] for r in conn.execute("SELECT id,status FROM transactions")}
+    assert status["gmail:promo-old"] == "VOIDED" and status["gmail:promo-subject-only"] == "VOIDED"
+    assert status["gmail:promo-real-spend"] == "ACTIVE" and status["gmail:real-sbi"] == "ACTIVE"
+    assert _repair_promotional_transactions() == 0  # nothing left to repair

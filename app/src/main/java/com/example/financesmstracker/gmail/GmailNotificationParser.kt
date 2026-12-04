@@ -81,6 +81,15 @@ object GmailNotificationParser {
     private val cardTransactionLineRegex = Regex(
         """(?i)\btransaction\s+on\s+your\s+.{0,40}?credit\s+card\s+ending\s+(?:in\s+)?\d{4}\s+for\s+(?:INR|Rs\.?|₹)\s*[0-9]"""
     )
+    // A marketing campaign ("Shop for at least Rs.5000 each across 2 transactions with your SBI Credit Card
+    // XX7345 during the offer period and get a Flipkart e-gift voucher") has a card, an amount and the word
+    // "transactions", but no spend. Wording only campaigns use rejects it unless a spend is also stated.
+    private val campaignRegex = Regex(
+        """(?i)e-?vouchers?|e-?gift|gift\s+vouchers?|offer\s+period|during\s+the\s+offer|shop\s+for\s+at\s+least|validity\s*:\s*\d{1,2}\s*[a-z]{3}|(?:spend|shop)\s+(?:at\s+least\s+)?(?:rs\.?|inr|₹)\s*[0-9,]+\s+(?:each|across|and\s+get|to\s+get|or\s+more)"""
+    )
+    private val completedSpendRegex = Regex(
+        """(?i)\b(?:was|were|has\s+been|have\s+been|is)\s+(?:debited|spent|charged|used\s+for)\b|\b(?:debited|spent)\s+(?:on|at|from|for)\b|\bwithdrawn\s+from\b|\btransaction\s+on\s+your\b"""
+    )
     private val approvedRegex = Regex("""(?i)\bapproved\b""")
     private val notCompletedRegex = Regex("""(?i)declin|\bfail|unsuccess|reject|not\s+approved""")
     private val indusindMerchantRegex = Regex(
@@ -111,6 +120,7 @@ object GmailNotificationParser {
             .trim()
 
         if (haystack.isBlank()) return null
+        if (campaignRegex.containsMatchIn(haystack) && !completedSpendRegex.containsMatchIn(haystack)) return null
 
         val amountMatch = findTransactionAmount(haystack) ?: return null
         val amountPaise = runCatching {
