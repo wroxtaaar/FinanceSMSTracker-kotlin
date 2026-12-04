@@ -155,6 +155,20 @@ class FinanceSyncClient(
         }
     }
 
+    /**
+     * Switches one Expense group on or off for the Splitwise total. The server recounts at once, and rows recorded
+     * under a switched-off group also stop counting in the home Splitwise total. Returns the recounted balances.
+     */
+    fun setExpenseGroupCounted(groupId: String, counted: Boolean): Result<List<ExpenseBalancePerson>> {
+        if (baseUrl.isBlank()) return Result.failure(IllegalStateException("Oracle URL is not configured"))
+        if (token.isBlank()) return Result.failure(IllegalStateException("Oracle sync token is not configured"))
+        val body = JSONObject().put("groupId", groupId).put("counted", counted).toString()
+        return post("/api/v1/expense/groups/counted", body).map { raw ->
+            context.getSharedPreferences("expense_balance_view", Context.MODE_PRIVATE).edit().putString("json", raw).apply()
+            ExpenseBalancePerson.parseAll(JSONObject(raw))
+        }
+    }
+
     /** The last balances this phone saw (instant, may be a little old), or null. */
     fun cachedExpenseBalances(): List<ExpenseBalancePerson>? =
         context.getSharedPreferences("expense_balance_view", Context.MODE_PRIVATE).getString("json", null)
@@ -590,21 +604,40 @@ data class SplitwiseChangeItem(
     val deltaMinor: Long
 )
 
-data class ExpenseBalanceGroup(val id: String?, val name: String, val netMinor: Long)
+/** `counted` is false for a group the user left out of the Splitwise total (by default the one named Personal). */
+data class ExpenseBalanceGroup(val id: String?, val name: String, val netMinor: Long, val counted: Boolean = true)
 
-data class ExpenseBalancePerson(val id: String, val name: String, val totalMinor: Long, val groups: List<ExpenseBalanceGroup>) {
+/**
+ * `totalMinor` is the total of the groups that count; `allMinor` adds the left-out ones too. A copy saved by an older
+ * server has no flags, so every group counts and both totals are the same.
+ */
+data class ExpenseBalancePerson(
+    val id: String,
+    val name: String,
+    val totalMinor: Long,
+    val groups: List<ExpenseBalanceGroup>,
+    val allMinor: Long = totalMinor
+) {
+    /** Groups that can be switched on or off: the ones that exist in Expense (not "Non-group expenses"). */
+    val switchableGroups: List<ExpenseBalanceGroup> get() = groups.filter { it.id != null }
+
     companion object {
         fun parseAll(json: JSONObject): List<ExpenseBalancePerson> {
             val people = json.optJSONArray("people") ?: return emptyList()
             return (0 until people.length()).map { i ->
                 val p = people.getJSONObject(i)
                 val gs = p.optJSONArray("groups")
+                val total = p.optLong("totalMinor")
                 ExpenseBalancePerson(
-                    p.getString("id"), p.optString("name"), p.optLong("totalMinor"),
+                    p.getString("id"), p.optString("name"), total,
                     (0 until (gs?.length() ?: 0)).map { j ->
                         val g = gs!!.getJSONObject(j)
-                        ExpenseBalanceGroup(if (g.isNull("id")) null else g.getString("id"), g.optString("name"), g.optLong("netMinor"))
-                    }
+                        ExpenseBalanceGroup(
+                            if (g.isNull("id")) null else g.getString("id"),
+                            g.optString("name"), g.optLong("netMinor"), g.optBoolean("counted", true)
+                        )
+                    },
+                    if (p.has("allMinor")) p.optLong("allMinor") else total
                 )
             }
         }

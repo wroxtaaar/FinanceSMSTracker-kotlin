@@ -21,6 +21,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 from .db import connection
+from .ledger import expense_groups as G
 from .ledger.common import _resolve_transaction_row
 from .ledger.splitwise import _ledger_splitwise_entries
 
@@ -219,11 +220,14 @@ def options(s=None):
     return {"groups": groups, "people": people}
 
 
-def compute_balances(people, groups, expenses, settlements):
+def compute_balances(people, groups, expenses, settlements, excluded=()):
     """What each of the Expense app's two accounts is owed (+) or owes (-), per group and overall.
 
     Same rule as the app's pairBalance: an expense paid by X adds each other person's share to what they
     owe X; a payment from A to B moves A's debt to B down. Expenses outside any group are "Non-group expenses".
+
+    Groups in `excluded` (by default the one named Personal) keep their own row, marked `counted: false`, but are
+    left out of `totalMinor`; `allMinor` is the sum of every group.
     """
     names = {g["id"]: g["name"] for g in groups}
     users = [p for p in people if p.get("isUser")] or list(people)
@@ -253,8 +257,8 @@ def compute_balances(people, groups, expenses, settlements):
             if not exps and not sets:
                 continue
             rows.append({"id": gid, "name": names.get(gid) if gid else "Non-group expenses", "netMinor": net(user["id"], exps, sets)})
-        out.append({"id": user["id"], "name": user.get("name") or "", "totalMinor": sum(r["netMinor"] for r in rows), "groups": rows})
-    return {"people": out}
+        out.append({"id": user["id"], "name": user.get("name") or "", "totalMinor": 0, "groups": rows})
+    return G.apply_to_payload({"people": out}, {str(x) for x in excluded})
 
 
 def balances(s=None):
@@ -264,7 +268,9 @@ def balances(s=None):
     groups = [{"id": g["id"], "name": g.get("name") or ""} for g in raw_groups]
     people = [{"id": p["id"], "name": p.get("name") or "", "isUser": bool(p.get("isUser"))} for p in raw_people]
     expenses, settlements = _authed(s, lambda h: (_records(s, h, "expenses"), _records(s, h, "settlements")))
-    return compute_balances(people, groups, expenses, settlements)
+    with connection() as conn:
+        excluded = G.excluded_ids(conn, {g["id"]: g["name"] for g in groups})
+    return compute_balances(people, groups, expenses, settlements, excluded)
 
 
 # ---- local copy -------------------------------------------------------------------------------
@@ -283,9 +289,10 @@ def _read_cache():
     return {**json.loads(row["payload"]), "updatedAt": row["updated_at"]}
 
 
-def _write_cache(payload):
+def _write_cache(payload, at=None):
+    """Save the copy. `at` keeps an earlier read time when the payload was only recounted, not read again."""
     payload = {k: v for k, v in payload.items() if k != "updatedAt"}
-    now = int(time.time())
+    now = int(at) if at else int(time.time())
     with connection() as conn:
         conn.execute("INSERT OR REPLACE INTO expense_balance_cache(id,payload,updated_at) VALUES(1,?,?)",
                      (json.dumps(payload), now))
@@ -317,9 +324,30 @@ def cached_balances(max_age=CACHE_MAX_AGE_S):
     cached = _read_cache()
     if cached is None:
         return refresh_balances()
+    if any("counted" not in g for p in cached["people"] for g in p["groups"]):  # a copy saved before groups could be left out
+        cached = _recount(cached)
     if time.time() - cached["updatedAt"] > max_age:
         _refresh_in_background()
     return cached
+
+
+def _recount(payload):
+    """Re-apply which groups count to the saved copy (no call to the Expense app) and save it."""
+    names = {g["id"]: g.get("name") or "" for p in payload["people"] for g in p["groups"] if g.get("id")}
+    with connection() as conn:
+        excluded = G.excluded_ids(conn, names)
+    return _write_cache(G.apply_to_payload(payload, excluded), at=payload.get("updatedAt"))
+
+
+def set_group_counted(group_id, counted):
+    """Switch one Expense group on or off for the Splitwise total (a tick box in the Splitwise sheet). Takes effect
+    at once: the saved balances are recounted and, because the home Splitwise total is derived from the ledger,
+    rows recorded under a switched-off group stop counting there too."""
+    cached = _read_cache()
+    names = {g["id"]: g.get("name") or "" for p in (cached or {}).get("people", []) for g in p["groups"] if g.get("id")}
+    with connection() as conn:
+        G.set_counted(conn, group_id, bool(counted), names.get(group_id, ""))
+    return _recount(cached) if cached is not None else refresh_balances()
 
 
 def apply_expense_to_cache(record, group_name, sign=1):
@@ -336,8 +364,12 @@ def apply_expense_to_cache(record, group_name, sign=1):
             row = {"id": gid, "name": group_name if gid else "Non-group expenses", "netMinor": 0}
             person["groups"].append(row)
         row["netMinor"] += sign * delta
-        person["totalMinor"] += sign * delta
-    _write_cache(cached)
+        if gid and not row.get("name"):
+            row["name"] = group_name
+    names = {g["id"]: g.get("name") or "" for p in cached["people"] for g in p["groups"] if g.get("id")}
+    with connection() as conn:
+        excluded = G.excluded_ids(conn, names)
+    _write_cache(G.apply_to_payload(cached, excluded))
 
 
 def _day(ms):

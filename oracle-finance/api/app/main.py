@@ -15,6 +15,7 @@ from .expense_check import (
     mark_handled as expense_mark_handled,
     options as expense_options,
     cached_balances as expense_balances,
+    set_group_counted as expense_set_group_counted,
     refresh_balances as expense_refresh_balances,
     remove_expense as expense_remove_expense,
     warm as expense_warm,
@@ -283,6 +284,9 @@ class ExpenseAddRequest(BaseModel):
 class ExpenseLinkedRequest(BaseModel):
     ids:list[str]
 
+class ExpenseGroupCountedRequest(BaseModel):
+    groupId:str; counted:bool
+
 class ExpenseRefRequest(BaseModel):
     transactionId:str; handled:bool=True
 
@@ -317,6 +321,11 @@ def expense_balances_api(x_sync_token:str=Header(default="")):
 @app.post("/api/v1/expense/balances/refresh")
 def expense_balances_refresh_api(x_sync_token:str=Header(default="")):
     require_token(x_sync_token); return _expense_call(expense_refresh_balances)
+
+@app.post("/api/v1/expense/groups/counted")
+def expense_group_counted_api(payload:ExpenseGroupCountedRequest,x_sync_token:str=Header(default="")):
+    """Switch one Expense group on or off for the Splitwise total (the tick boxes in the Splitwise sheet)."""
+    require_token(x_sync_token); return _expense_call(expense_set_group_counted,payload.groupId,payload.counted)
 
 @app.get("/api/v1/splits/link")  # old name, kept for the previous app build
 @app.get("/api/v1/expense/link")

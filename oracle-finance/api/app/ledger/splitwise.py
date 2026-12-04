@@ -3,6 +3,7 @@
 from ..db import connection
 from .common import _resolve_transaction_row, is_provisional_row, now_ms
 from .emi import excluded_from_splitwise, list_loans
+from .expense_groups import excluded_for_ledger
 
 
 def splitwise_delta(account_type, transaction_type, amount_minor, category=None, exclude_salary=True,
@@ -153,9 +154,20 @@ def _ledger_splitwise_entries(conn, cur, honor_other=True, honor_salary=True, le
             if resolved is not None:
                 transfer_leg_ids.add(str(resolved["id"]))
 
+    # A row recorded in the Expense app under a group the user leaves out (by default "Personal") is not a shared
+    # expense: it adds nothing to Splitwise, just like the OTHER category.
+    left_out = excluded_for_ledger(conn)
+    left_out_rows = set()
+    if left_out:
+        marks = ",".join("?" * len(left_out))
+        left_out_rows = {str(r["transaction_id"]) for r in conn.execute(
+            f"SELECT transaction_id FROM expense_links WHERE group_id IN ({marks})", sorted(left_out))}
+
     loans = list_loans(conn, cur)
     for row in rows:
         if str(row["id"]) in transfer_leg_ids:
+            continue
+        if str(row["id"]) in left_out_rows:
             continue
         if loans and excluded_from_splitwise(loans, row):
             continue

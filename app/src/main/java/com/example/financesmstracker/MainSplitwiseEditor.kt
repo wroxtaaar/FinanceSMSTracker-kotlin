@@ -155,6 +155,44 @@ internal fun MainActivity.showSplitwiseGroupsSheet() {
         })
     }
 
+    // A tick box per group. The choice is kept on the server (so the home Splitwise total follows it too).
+    fun groupRow(g: com.example.financesmstracker.integration.ExpenseBalanceGroup) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        if (g.id != null) {
+            addView(android.widget.CheckBox(context).apply {
+                isChecked = g.counted
+                contentDescription = "Count " + g.name
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked == g.counted) return@setOnCheckedChangeListener
+                    // Show the new state right away, then let the server confirm and recount.
+                    people = people.map { p ->
+                        val rows = p.groups.map { if (it.id == g.id) it.copy(counted = checked) else it }
+                        p.copy(groups = rows, totalMinor = rows.filter { it.counted }.sumOf { it.netMinor })
+                    }
+                    render()
+                    oracleExecutor.execute {
+                        val saved = FinanceSyncClient(this@showSplitwiseGroupsSheet).setExpenseGroupCounted(g.id, checked)
+                        runOnUiThread {
+                            saved.onSuccess { fresh -> people = fresh }.onFailure { error ->
+                                Toast.makeText(
+                                    this@showSplitwiseGroupsSheet, "Could not save: " + (error.message ?: "unavailable"), Toast.LENGTH_LONG
+                                ).show()
+                                people = people.map { p -> p.copy(groups = p.groups.map { if (it.id == g.id) it.copy(counted = !checked) else it }) }
+                                    .map { p -> p.copy(totalMinor = p.groups.filter { it.counted }.sumOf { it.netMinor }) }
+                            }
+                            render()
+                        }
+                    }
+                }
+            })
+        } else {
+            addView(android.view.View(context), LinearLayout.LayoutParams(dp(48), 1)) // keeps the names lined up
+        }
+        addView(amountRow(g.name, g.netMinor, false).apply { alpha = if (g.counted) 1f else 0.5f },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+    }
+
     render = {
         list.removeAllViews()
         val shown = people.firstOrNull { it.id == shownId } ?: people.maxByOrNull { it.totalMinor }
@@ -176,11 +214,24 @@ internal fun MainActivity.showSplitwiseGroupsSheet() {
                     }
                 })
             }
+            list.addView(caption("Tick the groups that count in the Splitwise total").apply {
+                textSize = 13f
+                setPadding(0, 0, 0, dp(6))
+            })
             list.addView(tile {
                 if (shown.groups.isEmpty()) addView(caption("No expenses in the Expense app yet."))
-                shown.groups.forEach { addView(amountRow(it.name, it.netMinor, false)) }
+                shown.groups.forEach { addView(groupRow(it)) }
             })
-            list.addView(tile { addView(amountRow("Total", shown.totalMinor, true)) })
+            val leftOut = shown.groups.filter { !it.counted }
+            list.addView(tile {
+                addView(amountRow(if (leftOut.isEmpty()) "Total" else "Total of ticked groups", shown.totalMinor, true))
+                if (leftOut.isNotEmpty()) {
+                    addView(caption("Left out: " + leftOut.joinToString(", ") { it.name } + " (" + formatMinor(leftOut.sumOf { it.netMinor }) + ")").apply {
+                        textSize = 12f
+                        alpha = 0.7f
+                    })
+                }
+            })
         }
         if (shown != null) {
             list.addView(caption("Sync the home Splitwise total from the Expense app  ›").apply {
@@ -204,7 +255,7 @@ internal fun MainActivity.showSplitwiseGroupsSheet() {
 
     val sheet = formSheet(
         title = "Splitwise",
-        subtitle = "As recorded in the Expense app",
+        subtitle = "As recorded in the Expense app. Untick a group to leave it out",
         body = androidx.core.widget.NestedScrollView(this).apply {
             setPadding(dp(20), dp(4), dp(20), dp(8))
             addView(list)
@@ -263,7 +314,7 @@ internal fun MainActivity.syncSplitwiseFromExpense(personId: String, onDone: () 
                 .setTitle("Sync Splitwise total")
                 .setMessage(
                     "Home Splitwise total: ${formatMinor(old)}\n" +
-                        "Expense app (${person.name.ifBlank { "this account" }}): ${formatMinor(new)}\n" +
+                        "Expense app (${person.name.ifBlank { "this account" }}, ticked groups only): ${formatMinor(new)}\n" +
                         (HomeFormat.differenceLine(old, new) { formatMinor(it) }?.let { it + "\n" } ?: "") +
                         "\nOnly this app changes. Nothing is written to the Expense app."
                 )

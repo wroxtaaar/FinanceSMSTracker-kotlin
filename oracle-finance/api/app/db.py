@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS expense_links (
 CREATE TABLE IF NOT EXISTS expense_balance_cache (
   id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL, updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS expense_group_prefs (
+  id INTEGER PRIMARY KEY CHECK (id = 1), excluded_json TEXT, included_json TEXT
+);
 CREATE TABLE IF NOT EXISTS expense_handled (
   transaction_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL
 );
