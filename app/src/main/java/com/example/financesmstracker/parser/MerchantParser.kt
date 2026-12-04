@@ -96,6 +96,21 @@ object MerchantParser {
             }
         }
 
+        // 3b2. Single-line Axis card layout: "... 05-12-26 02:46:59 IST at AKBAR ONLIN. Avl limit: ..."
+        // The merchant runs to the full stop; the generic "at" rule below would cut it at the first word.
+        if (merchant == null) {
+            val axisInlineMatcher = Pattern.compile(
+                "[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\s+[A-Z]+)?\\s+at\\s+([^\\r\\n.]+?)\\s*\\.\\s*(?:Avl|Avbl|Available|Not\\s+you)",
+                Pattern.CASE_INSENSITIVE
+            ).matcher(messageBody)
+            if (axisInlineMatcher.find()) {
+                val raw = cleanMerchant(axisInlineMatcher.group(1))
+                if (raw.isNotBlank() && isValidMerchant(raw)) {
+                    merchant = raw
+                }
+            }
+        }
+
         // 3c. HDFC deposit layout: "deposited in HDFC Bank A/c XX9591 on 30-OCT-26
         // for FT-A2AINT01-2061157915 - - XXXXXXXXXX2057 - WBS SALARY ACCOUNT.Avl bal ..."
         // The payer/narration is the last readable segment of the "for ..." text.

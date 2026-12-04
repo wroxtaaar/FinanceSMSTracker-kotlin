@@ -113,6 +113,55 @@ object GmailNotificationParser {
 
     private fun hasAccountIdentity(line: String): Boolean = lastFourRegex.containsMatchIn(line)
 
+    // Axis card alert email, one field per line, with no "spent"/"debited" wording at all:
+    //   Transaction amount (INR): INR 87440 / Merchant name: AKBAR ONLIN / Axis Bank Credit Card No.: XX1175
+    //   Date and time: ... / Available limit (INR): 1547.15 / Total credit limit (INR): 245000
+    // A "Transaction alert" with a labelled transaction amount and a card number is a card spend. The labelled
+    // amount is read, so the available or total limit is never mistaken for it.
+    private val fieldAmountRegex = Regex(
+        """(?i)\btransaction\s+amount\s*(?:\([^)\n]*\))?\s*:\s*(INR|Rs\.?|₹)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)"""
+    )
+    private val fieldMerchantRegex = Regex("""(?i)\bmerchant\s+name\s*:\s*([^\n]+)""")
+    private val fieldCardRegex = Regex(
+        """(?i)\bcredit\s+card\s+(?:no\.?|number)\s*:?\s*(?:X+|\*+)?\s*(\d{4})\b"""
+    )
+
+    private fun parseFieldLayoutCardAlert(title: String?, haystack: String): GmailNotificationTransaction? {
+        val amountText = fieldAmountRegex.find(haystack)?.groupValues?.get(2) ?: return null
+        val card = fieldCardRegex.find(haystack)?.groupValues?.get(1) ?: return null
+        if (notCompletedRegex.containsMatchIn(haystack)) return null
+        val amountPaise = runCatching {
+            BigDecimal(amountText.replace(",", "")).setScale(2, RoundingMode.HALF_UP)
+                .movePointRight(2).longValueExact()
+        }.getOrNull()?.takeIf { it > 0L } ?: return null
+        val issuer = (title.orEmpty() + "\n" + haystack).lowercase()
+        val bank = when {
+            Regex("""\baxis\b""").containsMatchIn(issuer) -> "AXIS"
+            Regex("""\bhdfc\b""").containsMatchIn(issuer) -> "HDFC"
+            Regex("""\bicici\b""").containsMatchIn(issuer) -> "ICICI"
+            Regex("""\bsbi\b""").containsMatchIn(issuer) -> "SBI"
+            Regex("""\bindusind\b""").containsMatchIn(issuer) -> "INDUSIND"
+            else -> null
+        }
+        val merchant = fieldMerchantRegex.find(haystack)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+        val reference = TransactionReferenceExtractor.extract(haystack)
+        var confidence = 0.88f
+        if (bank != null) confidence += 0.06f
+        if (reference != null) confidence += 0.04f
+        return GmailNotificationTransaction(
+            amountPaise = amountPaise,
+            transactionType = TransactionType.DEBIT,
+            paymentMethod = PaymentMethod.CARD,
+            accountType = AccountType.CREDIT_CARD,
+            bank = bank,
+            merchantName = merchant,
+            payeeId = null,
+            accountLastFour = card,
+            refNumber = reference,
+            confidence = confidence.coerceAtMost(0.98f)
+        )
+    }
+
     fun parse(title: String?, text: String?, bigText: String?, subText: String?): GmailNotificationTransaction? {
         val haystack = listOfNotNull(title, text, bigText, subText)
             .joinToString("\n")
@@ -120,6 +169,7 @@ object GmailNotificationParser {
             .trim()
 
         if (haystack.isBlank()) return null
+        parseFieldLayoutCardAlert(title, haystack)?.let { return it }
         if (campaignRegex.containsMatchIn(haystack) && !completedSpendRegex.containsMatchIn(haystack)) return null
 
         val amountMatch = findTransactionAmount(haystack) ?: return null

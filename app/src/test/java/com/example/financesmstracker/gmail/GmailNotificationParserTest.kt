@@ -265,4 +265,35 @@ class GmailNotificationParserTest {
         assertEquals(500_000L, result!!.amountPaise)
         assertEquals(TransactionType.DEBIT, result.transactionType)
     }
+
+    @Test
+    fun parsesAxisFieldLayoutCardAlertEmail() {
+        val result = GmailNotificationParser.parse(
+            "Transaction alert on Axis Bank Credit Card no. XX1175",
+            "Transaction amount (INR): INR 87440\nMerchant name: AKBAR ONLIN\nAxis Bank Credit Card No.: XX1175\n" +
+                "Date and time: 05-12-2026 02:46:59 IST\nAvailable limit (INR): 1547.15\nTotal credit limit (INR): 245000\n" +
+                "To convert the Transaction into EMI, Click here",
+            null,
+            null
+        )
+
+        assertNotNull(result)
+        assertEquals(8744000L, result!!.amountPaise)
+        assertEquals(TransactionType.DEBIT, result.transactionType)
+        assertEquals(AccountType.CREDIT_CARD, result.accountType)
+        assertEquals("AXIS", result.bank)
+        assertEquals("1175", result.accountLastFour)
+        assertEquals("AKBAR ONLIN", result.merchantName)
+    }
+
+    @Test
+    fun declinedAxisFieldLayoutAlertIsNotASpend() {
+        val result = GmailNotificationParser.parse(
+            "Axis Bank Alerts",
+            "Transaction amount (INR): INR 500\nMerchant name: X\nAxis Bank Credit Card No.: XX1175\nTransaction declined",
+            null,
+            null
+        )
+        assertNull(result)
+    }
 }
