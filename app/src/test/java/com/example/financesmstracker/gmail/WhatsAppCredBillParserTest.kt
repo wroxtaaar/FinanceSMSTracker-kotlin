@@ -92,4 +92,56 @@ class WhatsAppCredBillParserTest {
         assertFalse(WhatsAppCredBillParser.isCredChat(null))
         assertNotNull(WhatsAppCredBillParser.parse(statement))
     }
+
+    @Test
+    fun readsTheIndusindDueDateReminder() {
+        val bill = WhatsAppCredBillParser.parse(
+            "Payment for your IndusInd Bank card XXXX-3526 is due on December 23, 2026.\n\n" +
+                "Bill amount: *₹47,508.00*\n\n_Pay early to avoid any late payment fees_"
+        )!!
+        assertEquals("INDUSIND", bill.bank)
+        assertEquals("3526", bill.accountLastFour)
+        assertEquals(4_750_800L, bill.amountPaise)
+        assertEquals("2026-12-23", bill.dueDate)
+    }
+
+    @Test
+    fun readsTheSbiDueDateReminder() {
+        val bill = WhatsAppCredBillParser.parse(
+            "Payment for your SBI card XXXX-0065 is due on December 21, 2026.\n\n" +
+                "Bill amount: *₹8,545.00*\n\n_Pay early to avoid any late payment fees_"
+        )!!
+        assertEquals("SBI", bill.bank)
+        assertEquals("0065", bill.accountLastFour)
+        assertEquals(854_500L, bill.amountPaise)
+    }
+
+    @Test
+    fun readsTheCredProtectAlertThatCarriesTheBill() {
+        val bill = WhatsAppCredBillParser.parse(
+            "CRED protect alert:\nEmi fees worth ₹299.00 found in December's statement for your HDFC Bank XXXX-5304 card.\n\n" +
+                "Bill amount: ₹8,191.00\nDue date: December 22, 2026\n\n" +
+                "Click below to view details on your charges and smart statement now"
+        )!!
+        assertEquals("HDFC", bill.bank)
+        assertEquals("5304", bill.accountLastFour)
+        assertEquals(819_100L, bill.amountPaise)
+        assertEquals("2026-12-22", bill.dueDate)
+    }
+
+    @Test
+    fun aCredChargeAlertWithoutABillAmountIsNotABill() {
+        assertNull(
+            WhatsAppCredBillParser.parse(
+                "CRED protect alert:\nBank charges have been detected for your Axis Bank XXXX-9206 card.\n\n" +
+                    "Here are the details:\n\nAmount: ₹25.40\nType: Fuel surcharge\nDetected in: December statement\n\n" +
+                    "Review your smart statement now."
+            )
+        )
+        assertNull(
+            WhatsAppCredBillParser.parse(
+                "Your bank has confirmed that there are no dues on your latest bill (due on November 21, 2026)."
+            )
+        )
+    }
 }
