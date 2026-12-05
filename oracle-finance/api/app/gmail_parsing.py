@@ -296,6 +296,15 @@ def _explicit_transaction_direction(subject, text, bank):
     ):
         return "DEBIT"
 
+    # Axis card alert email, one field per line, with no "spent"/"debited" wording:
+    #   "Transaction alert on Axis Bank Credit Card" / "Transaction amount (INR): INR 87440" /
+    #   "Merchant name: ..." / "Axis Bank Credit Card No.: XX1175". A labelled transaction amount on a credit
+    # card alert is a spend. (Declined or failed alerts are already refused by _hard_reject_email.)
+    if re.search(r"(?i)\btransaction\s+amount\s*(?:\([^)\n]*\))?\s*:", body_text) and re.search(
+        r"(?i)\bcredit\s+card\s+(?:no\.?|number)\b", body_text
+    ):
+        return "DEBIT"
+
     if any(re.search(pattern, subject_and_body) for pattern in credit_patterns):
         return "CREDIT"
     if any(re.search(pattern, subject_and_body) for pattern in debit_patterns):
@@ -305,6 +314,13 @@ def _explicit_transaction_direction(subject, text, bank):
 
 def _merchant_or_payee(combined):
     normalized = _plain_text(combined)
+
+    # Axis card alert email: "Merchant name: AKBAR ONLIN" on its own line.
+    field_merchant = re.search(r"(?i)\bMerchant\s+name\s*:[ \t]*([^\r\n]+)", combined)
+    if field_merchant:
+        value = field_merchant.group(1).strip(" \t.,;:-")
+        if value:
+            return value
 
     # In Axis account alerts, "Transaction Info:" contains transfer metadata,
     # not a normal merchant field. First prefer a real standalone "Info:" field.

@@ -693,3 +693,34 @@ def test_gmail_parser_ignores_indusind_alerts_that_are_not_approved_spends():
     # Without the word "Approved" there is no completed spend to book.
     unknown = INDUSIND_ALERT_BODY.replace("is Approved", "is being processed")
     assert parse_bank_email(_indusind_message("indusind-unknown", unknown)) is None
+
+
+def test_axis_field_layout_card_alert_is_a_spend():
+    from gmail_test_support import _message, parse_bank_email
+
+    body = (
+        "Transaction amount (INR): INR 87440\nMerchant name: AKBAR ONLIN\nAxis Bank Credit Card No.: XX1175\n"
+        "Date and time: 05-12-2026 02:46:59 IST\nAvailable limit (INR): 1547.15\n"
+        "Total credit limit (INR): 245000\nTo convert the Transaction into EMI, Click here"
+    )
+    message = _message("axis-field-1", body, subject="Transaction alert on Axis Bank Credit Card")
+    message["payload"]["headers"][1]["value"] = "Axis Bank <alerts@axis.bank.in>"
+    parsed = parse_bank_email(message)
+
+    assert parsed is not None
+    transaction, _evidence = parsed
+    assert transaction.amountMinor == 8744000
+    assert transaction.type == "DEBIT"
+    assert transaction.accountType == "CREDIT_CARD"
+    assert transaction.bank == "AXIS"
+    assert transaction.accountLast4 == "1175"
+    assert transaction.merchantOrPayee == "AKBAR ONLIN"
+
+
+def test_axis_field_layout_declined_alert_is_ignored():
+    from gmail_test_support import _message, parse_bank_email
+
+    body = "Transaction amount (INR): INR 500\nMerchant name: X\nAxis Bank Credit Card No.: XX1175\nTransaction declined"
+    message = _message("axis-field-2", body, subject="Transaction alert on Axis Bank Credit Card")
+    message["payload"]["headers"][1]["value"] = "Axis Bank <alerts@axis.bank.in>"
+    assert parse_bank_email(message) is None
