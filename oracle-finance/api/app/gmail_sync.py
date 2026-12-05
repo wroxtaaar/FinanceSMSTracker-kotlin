@@ -448,9 +448,11 @@ def _handle_unparsed_message(message, msg_id, sender, stats):
     # Only create a review for messages that actually resemble a bank/card
     # transaction. Ordinary newsletters and unrelated mail are recorded as
     # ignored evidence without flooding the review queue.
+    triage_text = _plain_text(combined)
     has_amount=bool(re.search(
-        r"(?i)(?:INR|Rs\\.?)[\\s₹]*[0-9][0-9,]*(?:\\.\\d{1,2})?",
-        combined,
+        r"(?i)(?:INR|Rs\.?|\u20b9)[\s\u20b9]*[0-9][0-9,]*(?:\.\d{1,2})?"
+        r"|\bamount\s*(?:\([^)]*\))?\s*:\s*[0-9][0-9,]*",
+        triage_text,
     ))
     has_bank=_recognized_bank(combined,sender) is not None
     has_financial_marker=bool(_TRANSACTION_SIGNAL.search(combined))

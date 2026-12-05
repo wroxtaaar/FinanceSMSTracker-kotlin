@@ -749,3 +749,21 @@ def test_axis_field_layout_alert_survives_emi_footer_and_html():
     assert transaction.amountMinor == 8744000
     assert transaction.type == "DEBIT"
     assert transaction.merchantOrPayee == "AKBAR ONLIN"
+
+
+def test_axis_field_layout_alert_amount_without_inr_prefix_or_split_cells():
+    from gmail_test_support import _message, parse_bank_email
+
+    body = (
+        "<table><tr><td>Transaction&nbsp;amount (INR):</td><td><span>87440</span></td></tr>"
+        "<tr><td>Merchant name:</td><td>AKBAR ONLIN</td></tr>"
+        "<tr><td>Axis Bank Credit Card No.:</td><td>XX1175</td></tr>"
+        "<tr><td>Available limit (INR):</td><td>1547.15</td></tr></table>"
+    )
+    message = _message("axis-field-4", body, subject="Transaction alert on Axis Bank Credit Card")
+    message["payload"]["headers"][1]["value"] = "Axis Bank <alerts@axis.bank.in>"
+    parsed = parse_bank_email(message)
+
+    assert parsed is not None
+    assert parsed[0].amountMinor == 8744000
+    assert parsed[0].accountLast4 == "1175"

@@ -134,6 +134,9 @@ def _marketing_sender(sender):
 
 
 _FIELD_ALERT_AMOUNT = re.compile(r"(?i)\btransaction\s+amount\s*(?:\([^)\n]*\))?\s*:")
+_FIELD_ALERT_VALUE = re.compile(
+    r"(?i)\btransaction\s+amount\s*(?:\([^)]*\))?\s*:\s*(?:INR|Rs\.?|\u20b9)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)"
+)
 _FIELD_ALERT_CARD = re.compile(r"(?i)\bcredit\s+card\s+(?:no\.?|number)\b")
 _FIELD_ALERT_FAILED = re.compile(
     r"(?i)\b(?:declined|failed|unsuccessful|not\s+processed|could\s+not\s+be\s+processed|rejected|reversed)\b"
@@ -619,6 +622,12 @@ def parse_bank_email(message):
         return None
 
     amount, txn_currency = _transaction_amount(combined)
+    if _is_field_layout_card_alert(subject, text):
+        # Read the labelled field from the tag-stripped text: the value may not carry "INR" right before the
+        # digits ("Transaction amount (INR): 87440") or may sit in a separate HTML cell.
+        field = _FIELD_ALERT_VALUE.search(_plain_text(combined))
+        if field:
+            amount, txn_currency = int(round(float(field.group(1).replace(",", "")) * 100)), "INR"
     bank=_recognized_bank(combined, sender)
     # Resolve direction only after bank identification so bank-specific
     # authoritative wording (especially Axis account alerts) can win over
