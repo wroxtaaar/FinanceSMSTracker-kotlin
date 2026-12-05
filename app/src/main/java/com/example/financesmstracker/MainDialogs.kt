@@ -48,6 +48,21 @@ internal fun MainActivity.caption(text: String): TextView = TextView(this).apply
     alpha = 0.7f
 }
 
+/** A tappable text row with a ripple, so a press is visible. Used for the "›" links inside sheets. */
+internal fun MainActivity.tapRow(text: String, onTap: () -> Unit): TextView = caption(text).apply {
+    textSize = 13f
+    val outValue = android.util.TypedValue()
+    if (theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)) {
+        setBackgroundResource(outValue.resourceId)
+    }
+    isClickable = true
+    isFocusable = true
+    minimumHeight = dp(44)
+    gravity = android.view.Gravity.CENTER_VERTICAL
+    setPadding(dp(4), dp(6), dp(4), dp(6))
+    setOnClickListener { onTap() }
+}
+
 /** A bottom sheet with a title, a scrolling body and Cancel / Save buttons; replaces the centred form dialogs. */
 internal class FormSheet(
     val dialog: BottomSheetDialog,

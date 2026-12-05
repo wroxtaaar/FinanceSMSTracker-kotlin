@@ -234,22 +234,12 @@ internal fun MainActivity.showSplitwiseGroupsSheet() {
             })
         }
         if (shown != null) {
-            list.addView(caption("Sync the home Splitwise total from the Expense app  ›").apply {
-                textSize = 13f
-                setPadding(0, dp(6), 0, dp(6))
-                setOnClickListener { syncSplitwiseFromExpense(shown.id) { sheetRef?.dismiss() } }
+            list.addView(tapRow("Sync the home Splitwise total from the Expense app  ›") {
+                syncSplitwiseFromExpense(shown.id) { sheetRef?.dismiss() }
             })
         }
-        list.addView(caption("Edit the Splitwise total used on the home screen  ›").apply {
-            textSize = 13f
-            setPadding(0, dp(6), 0, dp(6))
-            setOnClickListener { showManualSplitwiseDialog() }
-        })
-        list.addView(caption("Changes since the total was set  ›").apply {
-            textSize = 13f
-            setPadding(0, dp(6), 0, dp(6))
-            setOnClickListener { showSplitwiseChangesDialog() }
-        })
+        list.addView(tapRow("Edit the Splitwise total used on the home screen  ›") { showManualSplitwiseDialog() })
+        list.addView(tapRow("Changes since the total was set  ›") { showSplitwiseChangesDialog() })
     }
     render()
 
@@ -288,7 +278,7 @@ internal fun MainActivity.showSplitwiseGroupsSheet() {
  */
 internal fun MainActivity.syncSplitwiseFromExpense(personId: String, onDone: () -> Unit = {}) {
     if (!beginAction("splitwise-sync")) return
-    showSnack("Reading the Expense app…")
+    Toast.makeText(this, "Reading the Expense app…", Toast.LENGTH_SHORT).show()
     oracleExecutor.execute {
         val client = FinanceSyncClient(this@syncSplitwiseFromExpense)
         val fresh = client.refreshExpenseBalances()
@@ -307,7 +297,7 @@ internal fun MainActivity.syncSplitwiseFromExpense(personId: String, onDone: () 
             val old = current.getOrDefault(0L)
             val new = person.totalMinor
             if (old == new) {
-                showSnack("Already in sync: " + formatMinor(new))
+                Toast.makeText(this@syncSplitwiseFromExpense, "Already in sync: " + formatMinor(new), Toast.LENGTH_LONG).show()
                 return@runOnUiThread
             }
             MaterialAlertDialogBuilder(this@syncSplitwiseFromExpense)
@@ -326,7 +316,7 @@ internal fun MainActivity.syncSplitwiseFromExpense(personId: String, onDone: () 
                             saved.onSuccess {
                                 onDone()
                                 loadOracleSummary()
-                                showSnack("Splitwise total synced from Expense: " + formatMinor(new))
+                                Toast.makeText(this@syncSplitwiseFromExpense, "Splitwise total synced from Expense: " + formatMinor(new), Toast.LENGTH_LONG).show()
                             }.onFailure { error ->
                                 Toast.makeText(
                                     this@syncSplitwiseFromExpense, "Could not update: " + (error.message ?: "unavailable"), Toast.LENGTH_LONG
