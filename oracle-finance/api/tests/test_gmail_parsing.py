@@ -724,3 +724,28 @@ def test_axis_field_layout_declined_alert_is_ignored():
     message = _message("axis-field-2", body, subject="Transaction alert on Axis Bank Credit Card")
     message["payload"]["headers"][1]["value"] = "Axis Bank <alerts@axis.bank.in>"
     assert parse_bank_email(message) is None
+
+
+def test_axis_field_layout_alert_survives_emi_footer_and_html():
+    from gmail_test_support import _message, parse_bank_email
+
+    body = (
+        "<p>Thank you for using your Axis Bank Credit Card.</p><table>"
+        "<tr><td>Transaction amount (INR):</td><td>INR 87440</td></tr>"
+        "<tr><td>Merchant name:</td><td>AKBAR ONLIN</td></tr>"
+        "<tr><td>Axis Bank Credit Card No.:</td><td>XX1175</td></tr>"
+        "<tr><td>Date and time:</td><td>05-12-2026 02:46:59 IST</td></tr>"
+        "<tr><td>Available limit (INR):</td><td>1547.15</td></tr>"
+        "<tr><td>Total credit limit (INR):</td><td>245000</td></tr></table>"
+        "<p>To convert the Transaction into EMI, <a href='x'>Click here</a>. A processing fee will be charged "
+        "and the EMI amount is due on your next statement. Pending approval. Do not share OTP or CVV.</p>"
+    )
+    message = _message("axis-field-3", body, subject="Transaction alert on Axis Bank Credit Card")
+    message["payload"]["headers"][1]["value"] = "Axis Bank <alerts@axis.bank.in>"
+    parsed = parse_bank_email(message)
+
+    assert parsed is not None
+    transaction, _evidence = parsed
+    assert transaction.amountMinor == 8744000
+    assert transaction.type == "DEBIT"
+    assert transaction.merchantOrPayee == "AKBAR ONLIN"

@@ -133,8 +133,27 @@ def _marketing_sender(sender):
     return local in _MARKETING_SENDER_WORDS or domain.split(".")[0] in _MARKETING_SENDER_WORDS
 
 
+_FIELD_ALERT_AMOUNT = re.compile(r"(?i)\btransaction\s+amount\s*(?:\([^)\n]*\))?\s*:")
+_FIELD_ALERT_CARD = re.compile(r"(?i)\bcredit\s+card\s+(?:no\.?|number)\b")
+_FIELD_ALERT_FAILED = re.compile(
+    r"(?i)\b(?:declined|failed|unsuccessful|not\s+processed|could\s+not\s+be\s+processed|rejected|reversed)\b"
+)
+
+
+def _is_field_layout_card_alert(subject, text):
+    """Axis card alert email: a labelled 'Transaction amount' plus a credit card number.
+
+    Its footer carries EMI-conversion wording ("... will be charged", "pending") that is not the transaction's
+    own state, so only an explicit decline/failure rejects it.
+    """
+    plain = _plain_text(f"{subject}\n{text}")
+    return bool(_FIELD_ALERT_AMOUNT.search(plain) and _FIELD_ALERT_CARD.search(plain))
+
+
 def _hard_reject_email(subject, text):
     combined = f"{subject}\n{text}"
+    if _is_field_layout_card_alert(subject, text):
+        return bool(_FIELD_ALERT_FAILED.search(_plain_text(combined)))
     if AUTOPAY_NOTICE_SUBJECT.search(subject or ""):
         return True
     if _PROMO_CAMPAIGN.search(combined) and not _COMPLETED_SPEND.search(combined):
@@ -316,7 +335,9 @@ def _merchant_or_payee(combined):
     normalized = _plain_text(combined)
 
     # Axis card alert email: "Merchant name: AKBAR ONLIN" on its own line.
-    field_merchant = re.search(r"(?i)\bMerchant\s+name\s*:[ \t]*([^\r\n]+)", combined)
+    field_merchant = re.search(
+        r"(?i)\bMerchant\s+name\s*:\s*(.+?)(?=\s+(?:[A-Z][A-Za-z ]{2,30}(?:\([^)]*\))?\s*:|Axis\s+Bank)|$)", normalized
+    )
     if field_merchant:
         value = field_merchant.group(1).strip(" \t.,;:-")
         if value:
