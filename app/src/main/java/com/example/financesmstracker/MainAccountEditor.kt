@@ -173,13 +173,16 @@ private fun MainActivity.renderCardSummary(
 
     var usage: String? = null
     if (limitMinor > 0 && available != null) {
-        val usedPercent = HomeFormat.utilisationPercent(limitMinor - available, limitMinor)
+        val used = (limitMinor - available).coerceAtLeast(0L)
+        val usedPercent = HomeFormat.utilisationPercent(used, limitMinor)
         container.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = usedPercent
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8))
         })
-        usage = HomeFormat.availableUsageLine(formatMinor(available), formatMinor(limitMinor), usedPercent, shared)
+        usage = HomeFormat.limitLines(
+            formatMinor(used), formatMinor(limitMinor), usedPercent, formatMinor(available.coerceAtLeast(0L)), shared
+        )
     } else if (limitMinor > 0) {
         val ownPercent = HomeFormat.utilisationPercent(own, limitMinor)
         val groupPercent = HomeFormat.utilisationPercent(combined, limitMinor)
@@ -190,9 +193,14 @@ private fun MainActivity.renderCardSummary(
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8))
         })
         usage = if (shared) {
-            "${formatMinor(combined)} of ${formatMinor(limitMinor)} shared ($groupPercent%)"
+            HomeFormat.limitLines(
+                formatMinor(combined), formatMinor(limitMinor), groupPercent,
+                formatMinor((limitMinor - combined).coerceAtLeast(0L)), shared = true
+            )
         } else {
-            "${formatMinor(own)} of ${formatMinor(limitMinor)} ($ownPercent%)"
+            HomeFormat.limitLines(
+                formatMinor(own), formatMinor(limitMinor), ownPercent, formatMinor((limitMinor - own).coerceAtLeast(0L))
+            )
         }
     }
 

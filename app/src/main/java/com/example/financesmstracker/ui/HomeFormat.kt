@@ -164,24 +164,12 @@ object HomeFormat {
     }
 
     /**
-     * The usage line for a card whose available limit was typed in, with the share used as well:
-     * "₹1,61,863.65 available of ₹2,06,000.00 (22%)". [shared] marks one limit used by several cards.
+     * What a card's limit looks like on the screen, in two lines: what is used of the total, with its share, and
+     * what is left. "₹46,136.35 of ₹2,06,000.00 (21%)" then "₹1,61,863.65 left". [shared] marks one limit used
+     * by several cards.
      */
-    fun availableUsageLine(availableText: String, limitText: String, usedPercent: Int, shared: Boolean = false): String =
-        "$availableText available of $limitText (" + (if (shared) "shared · " else "") + "$usedPercent%)"
-
-    /**
-     * "Difference: ₹47,508.00 (the home total is higher)" for the Sync Splitwise dialog, or null when the two
-     * totals are the same. [money] formats an amount in paise.
-     */
-    fun differenceLine(homeMinor: Long, expenseMinor: Long, money: (Long) -> String): String? {
-        val difference = homeMinor - expenseMinor
-        return when {
-            difference > 0 -> "Difference: ${money(difference)} (the home total is higher)"
-            difference < 0 -> "Difference: ${money(-difference)} (the Expense app is higher)"
-            else -> null
-        }
-    }
+    fun limitLines(usedText: String, limitText: String, usedPercent: Int, leftText: String, shared: Boolean = false): String =
+        "$usedText of $limitText" + (if (shared) " shared" else "") + " ($usedPercent%)\n$leftText left"
 
     /** Share of the limit in use, 0..100 (rounded); 0 when no limit is set. A credit balance counts as 0. */
     fun utilisationPercent(outstandingMinor: Long, limitMinor: Long): Int =

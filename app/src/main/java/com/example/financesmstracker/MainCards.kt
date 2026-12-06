@@ -54,11 +54,14 @@ private fun MainActivity.homeCardTile(group: List<OracleAccount>, meta: CardMeta
     val usedPercent: Int
     val usage: String
     if (limit > 0 && available != null) {
-        usedPercent = HomeFormat.utilisationPercent(limit - available, limit)
-        usage = HomeFormat.availableUsageLine(formatMinor(available), formatMinor(limit), usedPercent)
+        val used = (limit - available).coerceAtLeast(0L)
+        usedPercent = HomeFormat.utilisationPercent(used, limit)
+        usage = HomeFormat.limitLines(formatMinor(used), formatMinor(limit), usedPercent, formatMinor(available.coerceAtLeast(0L)))
     } else if (limit > 0) {
         usedPercent = HomeFormat.utilisationPercent(outstanding, limit)
-        usage = "${formatMinor(outstanding)} of ${formatMinor(limit)} ($usedPercent%)"
+        usage = HomeFormat.limitLines(
+            formatMinor(outstanding), formatMinor(limit), usedPercent, formatMinor((limit - outstanding).coerceAtLeast(0L))
+        )
     } else {
         usedPercent = 0
         usage = "${formatMinor(outstanding)} outstanding"

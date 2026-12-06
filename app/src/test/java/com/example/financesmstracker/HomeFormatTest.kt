@@ -82,14 +82,14 @@ class HomeFormatTest {
     }
 
     @Test
-    fun availableLimitLineAlsoShowsThePercentUsed() {
+    fun theLimitIsShownAsUsedOfTotalWithTheShareAndThenWhatIsLeft() {
         assertEquals(
-            "₹1,61,863.65 available of ₹2,06,000.00 (22%)",
-            HomeFormat.availableUsageLine("₹1,61,863.65", "₹2,06,000.00", 22)
+            "₹46,136.35 of ₹2,06,000.00 (21%)\n₹1,61,863.65 left",
+            HomeFormat.limitLines("₹46,136.35", "₹2,06,000.00", 21, "₹1,61,863.65")
         )
         assertEquals(
-            "₹3,54,734.68 available of ₹3,80,000.00 (shared · 7%)",
-            HomeFormat.availableUsageLine("₹3,54,734.68", "₹3,80,000.00", 7, shared = true)
+            "₹1,46,773.05 of ₹2,45,000.00 shared (59%)\n₹98,226.95 left",
+            HomeFormat.limitLines("₹1,46,773.05", "₹2,45,000.00", 59, "₹98,226.95", shared = true)
         )
     }
 
