@@ -174,7 +174,6 @@ internal fun MainActivity.refreshExpensePending() {
 
 /** "Add to Expense" / "Skip" buttons on a single transaction. Hidden unless the server says it can be added. */
 internal fun MainActivity.setupExpenseButtons(dialogView: View, tx: Transaction, onDone: () -> Unit = {}) {
-    if (tx.transactionType == TransactionType.CREDIT) return
     val add = dialogView.findViewById<Button>(R.id.buttonAddToExpense)
     val skip = dialogView.findViewById<Button>(R.id.buttonExpenseHandled)
     val id = oracleIdOf(tx)
@@ -189,11 +188,13 @@ internal fun MainActivity.setupExpenseButtons(dialogView: View, tx: Transaction,
         add.text = when {
             job != null && job.failed -> "Not added · fix and retry"
             job != null -> "Adding to Expense… · update"
+            link.payment && !link.linked -> "Add payment to Expense"
+            link.payment -> "Update payment in Expense"
             !link.linked -> "Add to Expense"
             link.together > 1 -> "Update in Expense (with ${link.together - 1} other)"
             else -> "Update in Expense"
         }
-        skip.visibility = if (link.linked) View.GONE else View.VISIBLE
+        skip.visibility = if (link.linked || link.payment) View.GONE else View.VISIBLE
         skip.text = if (link.handled) "Skipped · tap to undo" else "Skip: already in Expense / not for Expense"
         skip.setOnClickListener {
             skip.isEnabled = false
@@ -231,8 +232,9 @@ internal fun MainActivity.showAddToExpenseDialog(
     onDone: () -> Unit = {},
     knownLink: ExpenseLink? = null
 ) {
-    if (txs.any { it.transactionType == TransactionType.CREDIT }) {
-        Toast.makeText(this, "Only expenses can be added to Expense", Toast.LENGTH_SHORT).show()
+    val isPayment = txs.isNotEmpty() && txs.all { it.transactionType == TransactionType.CREDIT }
+    if (!isPayment && txs.any { it.transactionType == TransactionType.CREDIT }) {
+        Toast.makeText(this, "Select either spends or money received, not both", Toast.LENGTH_SHORT).show()
         return
     }
     if (!beginAction("add-to-expense")) return
@@ -291,7 +293,15 @@ internal fun MainActivity.showAddToExpenseDialog(
     }
     fun label(text: String) = TextView(this).apply { this.text = text; setPadding(0, pad / 2, 0, 0) }
     box.addView(label("Group")); box.addView(groupSpinner)
-    box.addView(label("Paid by")); box.addView(payerSpinner)
+    box.addView(label(if (isPayment) "Paid by (who paid you)" else "Paid by")); box.addView(payerSpinner)
+    if (isPayment) {
+        box.addView(TextView(this).apply {
+            text = "Recorded as a payment to you, not as an expense. It lowers what you owe (or raises what you are owed)."
+            textSize = 12f
+            alpha = 0.7f
+            setPadding(0, pad / 2, 0, 0)
+        })
+    }
 
     var options: ExpenseOptions? = null
     var users: List<com.example.financesmstracker.integration.ExpensePerson> = emptyList()
@@ -302,7 +312,7 @@ internal fun MainActivity.showAddToExpenseDialog(
     fun currentPayerId() = users.getOrNull(payerSpinner.selectedItemPosition)?.id
 
     sheet = formSheet(
-        title = "Add to Expense",
+        title = if (isPayment) "Add payment to Expense" else "Add to Expense",
         body = androidx.core.widget.NestedScrollView(this).apply { addView(box) },
         positiveText = "Add",
         neutralText = "Remove",
@@ -328,7 +338,8 @@ internal fun MainActivity.showAddToExpenseDialog(
         val opts = options ?: return@formSheet
         val group = opts.groups.getOrNull(groupSpinner.selectedItemPosition - 1)
         val payer = users.getOrNull(payerSpinner.selectedItemPosition) ?: return@formSheet
-        prefs.edit().putString(KEY_LAST_GROUP, group?.id).putString(KEY_LAST_PAYER, payer.id).apply()
+        prefs.edit().putString(KEY_LAST_GROUP, group?.id).apply()
+        if (!isPayment) prefs.edit().putString(KEY_LAST_PAYER, payer.id).apply() // a payment's payer is not the usual payer
         // Saved on the phone and sent in the background: nothing here waits for the server.
         ExpensePendingQueue.add(
             this@showAddToExpenseDialog,
@@ -352,7 +363,10 @@ internal fun MainActivity.showAddToExpenseDialog(
 
     // Already in Expense: the sheet is an update (Add becomes Update and Remove appears).
     fun setUpdateMode(update: Boolean) {
-        sheet.titleView?.text = if (update) "Update in Expense" else "Add to Expense"
+        sheet.titleView?.text = when {
+            isPayment -> if (update) "Update payment in Expense" else "Add payment to Expense"
+            else -> if (update) "Update in Expense" else "Add to Expense"
+        }
         sheet.positive.text = if (update) "Update" else "Add"
         sheet.neutral?.visibility = if (update) View.VISIBLE else View.GONE
     }
@@ -392,7 +406,13 @@ internal fun MainActivity.showAddToExpenseDialog(
         groupSpinner.setSelection(if (groupIndex >= 0) groupIndex + 1 else 0)
         val wantedPayer = if (keepPayer) pickedPayer
         else job?.payerId ?: currentLink?.payerId ?: prefs.getString(KEY_LAST_PAYER, null)
-        payerSpinner.setSelection(people.indexOfFirst { it.id == wantedPayer }.coerceAtLeast(0))
+        val payerIndex = if (isPayment && wantedPayer == prefs.getString(KEY_LAST_PAYER, null) &&
+            job?.payerId == null && currentLink?.payerId == null
+        ) {
+            // Someone else paid: do not start on the person who usually pays.
+            people.indexOfFirst { it.id != wantedPayer }.takeIf { it >= 0 } ?: 0
+        } else people.indexOfFirst { it.id == wantedPayer }.coerceAtLeast(0)
+        payerSpinner.setSelection(payerIndex)
         groupSpinner.isEnabled = true
         payerSpinner.isEnabled = true
         showNote(failedNote())

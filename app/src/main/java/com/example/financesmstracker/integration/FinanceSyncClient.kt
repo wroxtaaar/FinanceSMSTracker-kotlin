@@ -675,7 +675,8 @@ data class ExpenseLink(
     val description: String?,
     val groupId: String?,
     val payerId: String?,
-    val together: Int
+    val together: Int,
+    val payment: Boolean = false
 ) {
     companion object {
         fun parse(json: JSONObject): ExpenseLink {
@@ -688,7 +689,8 @@ data class ExpenseLink(
                 description = text("description"),
                 groupId = text("groupId"),
                 payerId = text("payerId"),
-                together = json.optInt("together", 0)
+                together = json.optInt("together", 0),
+                payment = json.optBoolean("payment", false)
             )
         }
     }
