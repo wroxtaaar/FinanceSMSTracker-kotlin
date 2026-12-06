@@ -171,6 +171,19 @@ object HomeFormat {
     fun limitLines(usedText: String, limitText: String, usedPercent: Int, leftText: String, shared: Boolean = false): String =
         "$usedText of $limitText" + (if (shared) " shared" else "") + " ($usedPercent%)\n$leftText left"
 
+    /**
+     * "Difference: ₹47,508.00 (the home total is higher)" for the Sync Splitwise dialog, or null when the two
+     * totals are the same. [money] formats an amount in paise.
+     */
+    fun differenceLine(homeMinor: Long, expenseMinor: Long, money: (Long) -> String): String? {
+        val difference = homeMinor - expenseMinor
+        return when {
+            difference > 0 -> "Difference: ${money(difference)} (the home total is higher)"
+            difference < 0 -> "Difference: ${money(-difference)} (the Expense app is higher)"
+            else -> null
+        }
+    }
+
     /** Share of the limit in use, 0..100 (rounded); 0 when no limit is set. A credit balance counts as 0. */
     fun utilisationPercent(outstandingMinor: Long, limitMinor: Long): Int =
         if (limitMinor <= 0) 0 else (outstandingMinor.coerceAtLeast(0) * 100 / limitMinor).coerceIn(0, 100).toInt()
