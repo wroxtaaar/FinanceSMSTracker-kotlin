@@ -606,6 +606,27 @@ def linked_ids(transaction_ids):
     return out
 
 
+def _why_not_counted(rows):
+    """Say which rule keeps a row out of Splitwise, so the phone can show something useful."""
+    with connection() as conn:
+        counted = {r["id"]: d for r, d in _ledger_splitwise_entries(conn, "INR", honor_left_out=False)}
+        for row in rows:
+            rid = row["id"]
+            if rid in counted and counted[rid]:
+                continue
+            what = f"{row['merchant_or_payee'] or 'This transaction'} ({row['type']}, {row['account_type']})"
+            if rid not in counted:
+                if row["currency"] != "INR":
+                    return f"{what} is not in rupees"
+                if row["duplicate_of"]:
+                    return f"{what} is a duplicate of another row"
+                if row["account_type"] not in ("BANK_ACCOUNT", "CREDIT_CARD"):
+                    return f"{what} is not on a tracked bank account or card"
+                return f"{what} is left out of Splitwise (own-account transfer, loan payment or unconfirmed notification)"
+            return f"{what} does not count toward Splitwise (category {row['category'] or 'none'})"
+    return "Only spends and money received that count toward Splitwise can be added"
+
+
 def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None):
     """One Expense expense for one or more ledger rows (their sum). Re-adding the same rows updates it."""
     if isinstance(transaction_ids, str):
@@ -629,7 +650,7 @@ def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None):
     elif any(r["id"] in eligible for r in rows) and any(r["id"] in payments for r in rows):
         raise ExpenseError("Select either spends or money received, not both")
     else:
-        raise ExpenseError("Only spends and money received that count toward Splitwise can be added (not transfers or OTHER)")
+        raise ExpenseError(_why_not_counted(rows))
     now_ms = now_ms or int(datetime.now(timezone.utc).timestamp() * 1000)
     for attempt in (0, 1):
         # The saved copy is at most a minute old; if the choice does not fit it, read fresh once before saying no.
