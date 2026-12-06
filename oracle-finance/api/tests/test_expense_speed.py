@@ -339,3 +339,17 @@ def test_a_row_already_in_a_left_out_group_can_still_be_updated(net, tmp_path, m
     monkeypatch.setattr(SW, "excluded_for_ledger", lambda conn: {"g1"})  # g1 is a group left out of Splitwise
     assert "sms:one" in S.eligible_rows()  # it used to drop out, so a retry was refused
     assert S.add_expense(["sms:one"], "chai tea", "g1", "a")["status"] == "ok"
+
+
+def test_an_other_row_can_be_added_and_counts_in_a_normal_group(net, tmp_path, monkeypatch):
+    from app import db
+    from app.ledger.common import _resolve_transaction_row  # noqa: F401
+
+    _ledger_with_one_debit(tmp_path, monkeypatch)
+    with db.connection() as conn:
+        conn.execute("UPDATE transactions SET category='OTHER' WHERE id='sms:one'")
+    S.options()
+    assert S.link_info("sms:one")["eligible"]
+    assert "sms:one" not in S.missing_ids()  # an OTHER row never gets the amber dot
+    S.add_expense(["sms:one"], "chai", "g1", "a")
+    assert "sms:one" in S.eligible_rows()  # now it counts toward Splitwise

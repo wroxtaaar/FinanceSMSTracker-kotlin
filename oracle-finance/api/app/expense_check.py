@@ -449,11 +449,11 @@ def _upsert(s, headers, record, deleted=False, coll="expenses"):
           {**headers, "Prefer": "resolution=merge-duplicates,return=minimal"}, json.dumps(body).encode())
 
 
-def eligible_rows(currency="INR"):
+def eligible_rows(currency="INR", honor_other=True):
     """Canonical ledger rows that raise Splitwise (a debit that is not an own-account transfer)."""
     with connection() as conn:
         out = {}
-        for r, delta in _ledger_splitwise_entries(conn, currency, honor_left_out=False):
+        for r, delta in _ledger_splitwise_entries(conn, currency, honor_left_out=False, honor_other=honor_other):
             if delta > 0:
                 out[r["id"]] = {
                     "id": r["id"], "timestamp": int(r["timestamp"]), "amountMinor": int(r["amount_minor"]),
@@ -464,11 +464,11 @@ def eligible_rows(currency="INR"):
         return out
 
 
-def payment_rows(currency="INR"):
+def payment_rows(currency="INR", honor_other=True):
     """Canonical ledger rows that lower Splitwise (money received, e.g. a card bill someone else paid)."""
     with connection() as conn:
         out = {}
-        for r, delta in _ledger_splitwise_entries(conn, currency, honor_left_out=False):
+        for r, delta in _ledger_splitwise_entries(conn, currency, honor_left_out=False, honor_other=honor_other):
             if delta < 0:
                 out[r["id"]] = {
                     "id": r["id"], "timestamp": int(r["timestamp"]), "amountMinor": int(r["amount_minor"]),
@@ -493,9 +493,9 @@ def link_info(transaction_id, currency="INR"):
         return out
     tid = row["id"]
     out["transactionId"] = tid
-    out["eligible"] = tid in eligible_rows(currency)
+    out["eligible"] = tid in eligible_rows(currency, honor_other=False)
     out["payment"] = False
-    if not out["eligible"] and tid in payment_rows(currency):
+    if not out["eligible"] and tid in payment_rows(currency, honor_other=False):
         out["eligible"] = out["payment"] = True
     with connection() as conn:
         link = conn.execute("SELECT * FROM expense_links WHERE transaction_id=?", (tid,)).fetchone()
@@ -606,6 +606,17 @@ def linked_ids(transaction_ids):
     return out
 
 
+def _count_in_splitwise_if_group_counts(rows, group_id):
+    """A row set to OTHER stays out of Splitwise in a left-out group (Personal); in any other group it counts."""
+    others = [r["id"] for r in rows if str(r.get("category") or "").strip().upper() == "OTHER"]
+    if not others:
+        return
+    with connection() as conn:
+        if group_id and group_id in G.excluded_for_ledger(conn):
+            return
+        conn.executemany("UPDATE transactions SET category='Uncategorized' WHERE id=?", [(i,) for i in others])
+
+
 def _why_not_counted(rows):
     """Say which rule keeps a row out of Splitwise, so the phone can show something useful."""
     with connection() as conn:
@@ -642,7 +653,8 @@ def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None):
             rows.append(row)
     if not rows:
         raise ExpenseError("Select at least one transaction")
-    eligible, payments = eligible_rows(), payment_rows()
+    # A row marked OTHER (kept out of Splitwise) can still be added: choosing a group is the user's decision.
+    eligible, payments = eligible_rows(honor_other=False), payment_rows(honor_other=False)
     if all(r["id"] in eligible for r in rows):
         kind = "expense"
     elif all(r["id"] in payments for r in rows):
@@ -676,6 +688,7 @@ def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None):
             [r["id"] for r in rows])} - {record["id"]}
     with connection() as conn:
         replaced = conn.execute("SELECT 1 FROM expense_links WHERE expense_id=? LIMIT 1", (record["id"],)).fetchone()
+    _count_in_splitwise_if_group_counts(rows, group_id)
     coll = "settlements" if kind == "payment" else "expenses"
     _authed(s, lambda h: _upsert(s, h, record, coll=coll))
     if kind == "expense" and not old_ids and not replaced:  # a brand-new expense: show it in the local copy straight away
