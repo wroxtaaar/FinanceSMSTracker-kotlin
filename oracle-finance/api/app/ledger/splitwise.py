@@ -106,7 +106,7 @@ def apply_splitwise_contribution(conn, t, applied_at=None):
 
 
 def _ledger_splitwise_entries(conn, cur, honor_other=True, honor_salary=True, legacy_statement_rule=False,
-                              honor_cashback=True):
+                              honor_cashback=True, honor_left_out=True):
     """Yield (row, delta) for every canonical bank/card movement that counts toward Splitwise.
 
     Only active, canonical transactions that actually affect a bank/card
@@ -156,7 +156,7 @@ def _ledger_splitwise_entries(conn, cur, honor_other=True, honor_salary=True, le
 
     # A row recorded in the Expense app under a group the user leaves out (by default "Personal") is not a shared
     # expense: it adds nothing to Splitwise, just like the OTHER category.
-    left_out = excluded_for_ledger(conn)
+    left_out = excluded_for_ledger(conn) if honor_left_out else set()
     left_out_rows = set()
     if left_out:
         marks = ",".join("?" * len(left_out))

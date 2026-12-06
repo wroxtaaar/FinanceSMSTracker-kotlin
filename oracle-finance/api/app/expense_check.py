@@ -453,7 +453,7 @@ def eligible_rows(currency="INR"):
     """Canonical ledger rows that raise Splitwise (a debit that is not an own-account transfer)."""
     with connection() as conn:
         out = {}
-        for r, delta in _ledger_splitwise_entries(conn, currency):
+        for r, delta in _ledger_splitwise_entries(conn, currency, honor_left_out=False):
             if delta > 0:
                 out[r["id"]] = {
                     "id": r["id"], "timestamp": int(r["timestamp"]), "amountMinor": int(r["amount_minor"]),
@@ -468,7 +468,7 @@ def payment_rows(currency="INR"):
     """Canonical ledger rows that lower Splitwise (money received, e.g. a card bill someone else paid)."""
     with connection() as conn:
         out = {}
-        for r, delta in _ledger_splitwise_entries(conn, currency):
+        for r, delta in _ledger_splitwise_entries(conn, currency, honor_left_out=False):
             if delta < 0:
                 out[r["id"]] = {
                     "id": r["id"], "timestamp": int(r["timestamp"]), "amountMinor": int(r["amount_minor"]),

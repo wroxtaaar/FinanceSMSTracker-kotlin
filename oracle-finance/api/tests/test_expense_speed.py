@@ -328,3 +328,14 @@ def test_spends_and_credits_cannot_be_added_together(net, tmp_path, monkeypatch)
     S.options()
     with pytest.raises(S.ExpenseError, match="not both"):
         S.add_expense(["sms:spend", "sms:in"], "x", "g1", "a")
+
+
+def test_a_row_already_in_a_left_out_group_can_still_be_updated(net, tmp_path, monkeypatch):
+    from app.ledger import splitwise as SW
+
+    _ledger_with_one_debit(tmp_path, monkeypatch)
+    S.options()
+    S.add_expense(["sms:one"], "chai", "g1", "a")
+    monkeypatch.setattr(SW, "excluded_for_ledger", lambda conn: {"g1"})  # g1 is a group left out of Splitwise
+    assert "sms:one" in S.eligible_rows()  # it used to drop out, so a retry was refused
+    assert S.add_expense(["sms:one"], "chai tea", "g1", "a")["status"] == "ok"
