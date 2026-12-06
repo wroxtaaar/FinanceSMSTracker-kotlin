@@ -453,7 +453,8 @@ def eligible_rows(currency="INR", honor_other=True):
     """Canonical ledger rows that raise Splitwise (a debit that is not an own-account transfer)."""
     with connection() as conn:
         out = {}
-        for r, delta in _ledger_splitwise_entries(conn, currency, honor_left_out=False, honor_other=honor_other):
+        for r, delta in _ledger_splitwise_entries(conn, currency, honor_left_out=False, honor_other=honor_other,
+                                                  honor_salary=honor_other, honor_cashback=honor_other):
             if delta > 0:
                 out[r["id"]] = {
                     "id": r["id"], "timestamp": int(r["timestamp"]), "amountMinor": int(r["amount_minor"]),
@@ -468,7 +469,8 @@ def payment_rows(currency="INR", honor_other=True):
     """Canonical ledger rows that lower Splitwise (money received, e.g. a card bill someone else paid)."""
     with connection() as conn:
         out = {}
-        for r, delta in _ledger_splitwise_entries(conn, currency, honor_left_out=False, honor_other=honor_other):
+        for r, delta in _ledger_splitwise_entries(conn, currency, honor_left_out=False, honor_other=honor_other,
+                                                  honor_salary=honor_other, honor_cashback=honor_other):
             if delta < 0:
                 out[r["id"]] = {
                     "id": r["id"], "timestamp": int(r["timestamp"]), "amountMinor": int(r["amount_minor"]),
@@ -567,7 +569,7 @@ def _remember_remote(add=(), drop=()):
 
 
 def missing_ids(currency="INR"):
-    """Transactions that should be in Expense but are not: Splitwise-counted spends since the start date that are
+    """Transactions that should be in Expense but are not: spends and credits since the start date that are
     neither in the Expense app nor marked "skip". Includes the ids of their duplicate rows, so any copy of the
     transaction the phone holds is recognised."""
     s = settings()
@@ -575,7 +577,9 @@ def missing_ids(currency="INR"):
     if not out["configured"]:
         return out
     since_ms = track_from_ms(s["from"])
-    rows = [r for r in eligible_rows(currency).values() if r["timestamp"] >= since_ms]
+    # Every spend and every credit counts here, including OTHER, salary and cashback: all of it normally goes to some group.
+    rows = [r for r in {**eligible_rows(currency, honor_other=False), **payment_rows(currency, honor_other=False)}.values()
+            if r["timestamp"] >= since_ms]
     with connection() as conn:
         local = {r["transaction_id"] for r in conn.execute("SELECT transaction_id FROM expense_links")}
         handled = {r["transaction_id"] for r in conn.execute("SELECT transaction_id FROM expense_handled")}

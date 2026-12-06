@@ -194,7 +194,7 @@ internal fun MainActivity.setupExpenseButtons(dialogView: View, tx: Transaction,
             link.together > 1 -> "Update in Expense (with ${link.together - 1} other)"
             else -> "Update in Expense"
         }
-        skip.visibility = if (link.linked || link.payment) View.GONE else View.VISIBLE
+        skip.visibility = if (link.linked) View.GONE else View.VISIBLE
         skip.text = if (link.handled) "Skipped · tap to undo" else "Skip: already in Expense / not for Expense"
         skip.setOnClickListener {
             skip.isEnabled = false

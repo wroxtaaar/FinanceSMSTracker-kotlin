@@ -312,7 +312,7 @@ def test_money_received_is_saved_as_a_payment_not_an_expense(net, tmp_path, monk
     assert rec["note"] == "Card bill paid by B" and rec["ledgerIds"] == ["sms:in"] and rec["groupId"] == "g1"
     assert S.linked_ids(["sms:in"]) == ["sms:in"]
     assert S.link_info("sms:in")["payment"] is True
-    assert "sms:in" not in S.missing_ids()  # credits never get the amber dot
+    assert "sms:in" not in S.missing_ids()["ids"]  # added, so no dot
 
 
 def test_removing_a_payment_deletes_it_from_settlements(net, tmp_path, monkeypatch):
@@ -350,6 +350,14 @@ def test_an_other_row_can_be_added_and_counts_in_a_normal_group(net, tmp_path, m
         conn.execute("UPDATE transactions SET category='OTHER' WHERE id='sms:one'")
     S.options()
     assert S.link_info("sms:one")["eligible"]
-    assert "sms:one" not in S.missing_ids()  # an OTHER row never gets the amber dot
+    assert "sms:one" in S.missing_ids()["ids"]  # every row gets the dot until it is added or skipped
     S.add_expense(["sms:one"], "chai", "g1", "a")
     assert "sms:one" in S.eligible_rows()  # now it counts toward Splitwise
+
+
+def test_credits_get_a_dot_until_added_or_skipped(net, tmp_path, monkeypatch):
+    _ledger_with_a_spend_and_a_credit(tmp_path, monkeypatch)
+    S.options()
+    assert {"sms:spend", "sms:in"} <= set(S.missing_ids()["ids"])
+    S.mark_handled("sms:in")
+    assert "sms:in" not in S.missing_ids()["ids"]
