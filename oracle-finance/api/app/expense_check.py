@@ -614,7 +614,7 @@ def _why_not_counted(rows):
             rid = row["id"]
             if rid in counted and counted[rid]:
                 continue
-            what = f"{row['merchant_or_payee'] or 'This transaction'} ({row['type']}, {row['account_type']})"
+            what = str(row["merchant_or_payee"] or "This row")
             if rid not in counted:
                 if row["currency"] != "INR":
                     return f"{what} is not in rupees"
@@ -622,8 +622,8 @@ def _why_not_counted(rows):
                     return f"{what} is a duplicate of another row"
                 if row["account_type"] not in ("BANK_ACCOUNT", "CREDIT_CARD"):
                     return f"{what} is not on a tracked bank account or card"
-                return f"{what} is left out of Splitwise (own-account transfer, loan payment or unconfirmed notification)"
-            return f"{what} does not count toward Splitwise (category {row['category'] or 'none'})"
+                return f"{what}: transfer, loan payment or unconfirmed"
+            return f"{what}: category is {row['category'] or 'none'} on the server, so it is kept out of Splitwise"
     return "Only spends and money received that count toward Splitwise can be added"
 
 
