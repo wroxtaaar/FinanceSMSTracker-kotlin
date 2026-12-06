@@ -361,3 +361,13 @@ def test_credits_get_a_dot_until_added_or_skipped(net, tmp_path, monkeypatch):
     assert {"sms:spend", "sms:in"} <= set(S.missing_ids()["ids"])
     S.mark_handled("sms:in")
     assert "sms:in" not in S.missing_ids()["ids"]
+
+
+def test_a_group_with_only_the_payer_records_a_spend_for_yourself(net, tmp_path, monkeypatch):
+    _ledger_with_one_debit(tmp_path, monkeypatch)
+    net.groups.append({"id": "pg", "data": {"name": "Personal", "members": ["a"]}, "deleted": False})
+    S.options()
+    out = S.add_expense(["sms:one"], "chai", "pg", "a")
+    assert out["status"] == "ok"
+    rec = net.expenses[-1]["data"]
+    assert rec["payer"] == "a" and rec["splits"] == {"a": rec["amount"]} and rec["groupId"] == "pg"

@@ -394,7 +394,9 @@ def build_expense(txs, description, group, payer_id, people, now_ms):
             raise ExpenseError("The payer is not a member of that group")
     else:
         others = [p["id"] for p in people if p["isUser"] and p["id"] != payer_id]
-    if not others:
+    # A group with only the payer in it (like Personal) is a spend for yourself: the payer owes their own share.
+    solo = bool(group) and not others
+    if not others and not solo:
         raise ExpenseError("There is nobody else to owe this amount")
     lines = [ln.strip() for ln in str(description or "").splitlines() if ln.strip()]
     if not lines:
@@ -404,7 +406,7 @@ def build_expense(txs, description, group, payer_id, people, now_ms):
     if len(title) > DESCRIPTION_LIMIT:
         title = title[:DESCRIPTION_LIMIT - 1].rstrip() + "…"
     ids = [str(t["id"]) for t in txs]
-    shares = dict(zip(others, _allocate(amount, len(others))))
+    shares = {payer_id: amount} if solo else dict(zip(others, _allocate(amount, len(others))))
     return {
         "id": "led-" + hashlib.sha1("|".join(sorted(ids)).encode()).hexdigest()[:20],
         "createdBy": payer_id, "description": title, "amount": amount, "payer": payer_id,

@@ -41,7 +41,7 @@ def test_a_long_description_is_shortened_but_kept_in_the_notes():
 
 
 def test_split_errors_are_clear():
-    for group, payer in (({"id": "g", "members": [ME]}, ME), ({"id": "g", "members": [DAD]}, ME)):
+    for group, payer in (({"id": "g", "members": [DAD]}, ME),):
         try:
             S.build_expense([tx("a", NOON, 100)], "x", group, payer, [], 1)
         except S.ExpenseError as e:
