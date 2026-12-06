@@ -33,7 +33,8 @@ CREATE TABLE IF NOT EXISTS splitwise_baseline_rows (
 );
 CREATE TABLE IF NOT EXISTS expense_links (
   transaction_id TEXT PRIMARY KEY, expense_id TEXT NOT NULL, description TEXT,
-  group_id TEXT, payer_id TEXT, amount_minor INTEGER NOT NULL, created_at INTEGER NOT NULL
+  group_id TEXT, payer_id TEXT, amount_minor INTEGER NOT NULL, created_at INTEGER NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'expense'
 );
 CREATE TABLE IF NOT EXISTS expense_balance_cache (
   id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL, updated_at INTEGER NOT NULL
@@ -145,6 +146,9 @@ def init_db():
                 "INSERT OR IGNORE INTO expense_links(transaction_id,expense_id,description,group_id,payer_id,amount_minor,created_at)"
                 " SELECT transaction_id,splits_id,description,group_id,payer_id,amount_minor,created_at FROM splits_links")
             conn.execute("DROP TABLE splits_links")
+        link_cols = {r["name"] for r in conn.execute("PRAGMA table_info(expense_links)")}
+        if "kind" not in link_cols:  # money someone else paid is stored as a payment, not an expense
+            conn.execute("ALTER TABLE expense_links ADD COLUMN kind TEXT NOT NULL DEFAULT 'expense'")
         if "splits_handled" in tables:
             conn.execute("INSERT OR IGNORE INTO expense_handled(transaction_id,created_at) SELECT transaction_id,created_at FROM splits_handled")
             conn.execute("DROP TABLE splits_handled")

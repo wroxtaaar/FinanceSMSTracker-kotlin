@@ -416,8 +416,34 @@ def build_expense(txs, description, group, payer_id, people, now_ms):
     }
 
 
-def _upsert(s, headers, record, deleted=False):
-    body = [{"coll": "expenses", "id": record["id"], "data": record,
+def build_settlement(txs, description, group, payer_id, people, now_ms):
+    """A payment record: `payer_id` paid the other user. Used when someone else pays a bill for me."""
+    txs = sorted(txs, key=lambda t: int(t["timestamp"]))
+    amount = sum(int(t["amount_minor"]) for t in txs)
+    if group:
+        if payer_id not in group["members"]:
+            raise ExpenseError("The payer is not a member of that group")
+        others = [m for m in group["members"] if m != payer_id]
+    else:
+        others = [p["id"] for p in people if p["isUser"] and p["id"] != payer_id]
+    if not others:
+        raise ExpenseError("There is nobody to record this payment to")
+    note = ", ".join(ln.strip() for ln in str(description or "").splitlines() if ln.strip())
+    if not note:
+        names = [str(t["merchant_or_payee"] or "").strip() for t in txs]
+        note = ", ".join(dict.fromkeys(n for n in names if n)) or "Payment"
+    ids = [str(t["id"]) for t in txs]
+    return {
+        "id": "led-" + hashlib.sha1("|".join(sorted(ids)).encode()).hexdigest()[:20],
+        "createdBy": others[0], "from": payer_id, "to": others[0], "amount": amount,
+        "date": _day(int(txs[-1]["timestamp"])).isoformat(), "groupId": group["id"] if group else None,
+        "note": note[:DESCRIPTION_LIMIT], "ledgerId": ids[0], "ledgerIds": ids,
+        "deleted": False, "createdAt": now_ms, "updatedAt": now_ms,
+    }
+
+
+def _upsert(s, headers, record, deleted=False, coll="expenses"):
+    body = [{"coll": coll, "id": record["id"], "data": record,
              "updated_at": record["updatedAt"], "deleted": deleted}]
     _http("POST", f"{s['url']}/rest/v1/records?on_conflict=coll,id",
           {**headers, "Prefer": "resolution=merge-duplicates,return=minimal"}, json.dumps(body).encode())
@@ -429,6 +455,21 @@ def eligible_rows(currency="INR"):
         out = {}
         for r, delta in _ledger_splitwise_entries(conn, currency):
             if delta > 0:
+                out[r["id"]] = {
+                    "id": r["id"], "timestamp": int(r["timestamp"]), "amountMinor": int(r["amount_minor"]),
+                    "deltaMinor": int(delta), "description": r["merchant_or_payee"],
+                    "category": r["category"], "bank": r["bank"], "last4": r["account_last4"],
+                    "accountType": r["account_type"],
+                }
+        return out
+
+
+def payment_rows(currency="INR"):
+    """Canonical ledger rows that lower Splitwise (money received, e.g. a card bill someone else paid)."""
+    with connection() as conn:
+        out = {}
+        for r, delta in _ledger_splitwise_entries(conn, currency):
+            if delta < 0:
                 out[r["id"]] = {
                     "id": r["id"], "timestamp": int(r["timestamp"]), "amountMinor": int(r["amount_minor"]),
                     "deltaMinor": int(delta), "description": r["merchant_or_payee"],
@@ -453,6 +494,9 @@ def link_info(transaction_id, currency="INR"):
     tid = row["id"]
     out["transactionId"] = tid
     out["eligible"] = tid in eligible_rows(currency)
+    out["payment"] = False
+    if not out["eligible"] and tid in payment_rows(currency):
+        out["eligible"] = out["payment"] = True
     with connection() as conn:
         link = conn.execute("SELECT * FROM expense_links WHERE transaction_id=?", (tid,)).fetchone()
         out["handled"] = conn.execute(
@@ -461,7 +505,7 @@ def link_info(transaction_id, currency="INR"):
         with connection() as conn:
             together = conn.execute(
                 "SELECT COUNT(*) c, SUM(amount_minor) a FROM expense_links WHERE expense_id=?", (link["expense_id"],)).fetchone()
-        out.update(linked=True, description=link["description"], groupId=link["group_id"], payerId=link["payer_id"],
+        out.update(linked=True, payment=link["kind"] == "payment", description=link["description"], groupId=link["group_id"], payerId=link["payer_id"],
                    together=int(together["c"]), togetherMinor=int(together["a"] or 0))
     return out
 
@@ -484,7 +528,8 @@ def _ledger_ids_of(expenses):
 
 
 def _refresh_remote_ledger_ids(s):
-    ids = _ledger_ids_of(fetch_expenses(s))
+    expenses, settlements = _authed(s, lambda h: (_records(s, h, "expenses"), _records(s, h, "settlements")))
+    ids = _ledger_ids_of(expenses) | _ledger_ids_of(settlements)
     with _remote_lock:
         _remote.update(at=time.time(), ids=ids)
     return ids
@@ -576,10 +621,15 @@ def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None):
             rows.append(row)
     if not rows:
         raise ExpenseError("Select at least one transaction")
-    eligible = eligible_rows()
-    not_counted = [r["id"] for r in rows if r["id"] not in eligible]
-    if not_counted:
-        raise ExpenseError("Only expenses that count toward Splitwise can be added (not credits, transfers or OTHER)")
+    eligible, payments = eligible_rows(), payment_rows()
+    if all(r["id"] in eligible for r in rows):
+        kind = "expense"
+    elif all(r["id"] in payments for r in rows):
+        kind = "payment"
+    elif any(r["id"] in eligible for r in rows) and any(r["id"] in payments for r in rows):
+        raise ExpenseError("Select either spends or money received, not both")
+    else:
+        raise ExpenseError("Only spends and money received that count toward Splitwise can be added (not transfers or OTHER)")
     now_ms = now_ms or int(datetime.now(timezone.utc).timestamp() * 1000)
     for attempt in (0, 1):
         # The saved copy is at most a minute old; if the choice does not fit it, read fresh once before saying no.
@@ -592,7 +642,8 @@ def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None):
         group = {"id": group["id"], "name": group.get("name") or "", "members": list(group.get("members") or [])} if group else None
         people = [{"id": p["id"], "isUser": bool(p.get("isUser"))} for p in people_raw]
         try:
-            record = build_expense(rows, description, group, payer_id, people, now_ms)
+            record = (build_settlement if kind == "payment" else build_expense)(
+                rows, description, group, payer_id, people, now_ms)
         except ExpenseError:
             if attempt == 0:
                 continue
@@ -604,13 +655,20 @@ def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None):
             [r["id"] for r in rows])} - {record["id"]}
     with connection() as conn:
         replaced = conn.execute("SELECT 1 FROM expense_links WHERE expense_id=? LIMIT 1", (record["id"],)).fetchone()
-    _authed(s, lambda h: _upsert(s, h, record))
-    if not old_ids and not replaced:  # a brand-new expense: show it in the local copy straight away
+    coll = "settlements" if kind == "payment" else "expenses"
+    _authed(s, lambda h: _upsert(s, h, record, coll=coll))
+    if kind == "expense" and not old_ids and not replaced:  # a brand-new expense: show it in the local copy straight away
         apply_expense_to_cache(record, group["name"] if group else "", 1)
     else:
         _refresh_in_background()
+    with connection() as conn:
+        old_kind = {l["expense_id"]: l["kind"] for l in conn.execute(
+            "SELECT expense_id, kind FROM expense_links WHERE expense_id IN (%s)" % ",".join("?" * max(len(old_ids), 1)),
+            list(old_ids) or [""])}
     for old in old_ids:
-        _authed(s, lambda h, old=old: _upsert(s, h, {"id": old, "deleted": True, "updatedAt": now_ms}, deleted=True))
+        old_coll = "settlements" if old_kind.get(old) == "payment" else "expenses"
+        _authed(s, lambda h, old=old, c=old_coll: _upsert(
+            s, h, {"id": old, "deleted": True, "updatedAt": now_ms}, deleted=True, coll=c))
     with connection() as conn:
         released = []
         for old in old_ids:
@@ -620,11 +678,12 @@ def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None):
         _remember_remote(add=[r["id"] for r in rows], drop=set(released) - {r["id"] for r in rows})
         for r in rows:
             conn.execute(
-                "INSERT OR REPLACE INTO expense_links(transaction_id,expense_id,description,group_id,payer_id,amount_minor,created_at)"
-                " VALUES(?,?,?,?,?,?,?)",
-                (r["id"], record["id"], str(description or ""), group_id, payer_id, int(r["amount_minor"]), now_ms))
+                "INSERT OR REPLACE INTO expense_links(transaction_id,expense_id,description,group_id,payer_id,amount_minor,created_at,kind)"
+                " VALUES(?,?,?,?,?,?,?,?)",
+                (r["id"], record["id"], str(description or ""), group_id, payer_id, int(r["amount_minor"]), now_ms, kind))
             conn.execute("DELETE FROM expense_handled WHERE transaction_id=?", (r["id"],))
-    return {"status": "ok", "expenseId": record["id"], "description": record["description"],
+    return {"status": "ok", "expenseId": record["id"], "kind": kind,
+            "description": record.get("description") or record.get("note") or "",
             "count": len(rows), "amountMinor": record["amount"]}
 
 
@@ -635,11 +694,13 @@ def remove_expense(transaction_id, now_ms=None):
     if not row:
         raise ExpenseError("Transaction not found")
     with connection() as conn:
-        link = conn.execute("SELECT expense_id FROM expense_links WHERE transaction_id=?", (row["id"],)).fetchone()
+        link = conn.execute("SELECT expense_id, kind FROM expense_links WHERE transaction_id=?", (row["id"],)).fetchone()
     if not link:
         return {"status": "not_linked"}
     now_ms = now_ms or int(datetime.now(timezone.utc).timestamp() * 1000)
-    _authed(s, lambda h: _upsert(s, h, {"id": link["expense_id"], "deleted": True, "updatedAt": now_ms}, deleted=True))
+    coll = "settlements" if link["kind"] == "payment" else "expenses"
+    _authed(s, lambda h: _upsert(s, h, {"id": link["expense_id"], "deleted": True, "updatedAt": now_ms},
+                                 deleted=True, coll=coll))
     with connection() as conn:
         gone = [x["transaction_id"] for x in conn.execute(
             "SELECT transaction_id FROM expense_links WHERE expense_id=?", (link["expense_id"],))]

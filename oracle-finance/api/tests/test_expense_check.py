@@ -86,7 +86,7 @@ def test_add_then_check_end_to_end_with_a_fake_expense(tmp_path, monkeypatch):
         [{"id": "g1", "name": "Ghar", "members": [ME, DAD]}] if coll == "groups"
         else [{"id": ME, "name": "Me", "isUser": True}, {"id": DAD, "name": "Dad", "isUser": True}] if coll == "people"
         else [{**r, "id": r["id"]} for r in store.values() if not r.get("deleted")]))
-    monkeypatch.setattr(S, "_upsert", lambda s, h, rec, deleted=False: store.__setitem__(rec["id"], {**rec, "deleted": deleted}))
+    monkeypatch.setattr(S, "_upsert", lambda s, h, rec, deleted=False, coll="expenses": store.__setitem__(rec["id"], {**rec, "deleted": deleted}))
 
     assert [m["id"] for m in S.check()["missing"]] == ["sms:2", "sms:1", "sms:0"]
     S.add_expense(["sms:0", "sms:1"], "chai\nsamosa", "g1", ME)

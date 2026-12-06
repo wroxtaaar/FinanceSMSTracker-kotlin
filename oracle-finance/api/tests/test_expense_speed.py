@@ -20,6 +20,7 @@ class FakeNet:
         self.reads = []
         self.writes = []
         self.expenses = []  # what the fake Expense app holds: {"id", "data"}
+        self.settlements = []
         self.groups = [{"id": "g1", "data": {"name": "Home", "members": ["a", "b"]}, "deleted": False}]
         self.refuse_next_read = False
 
@@ -31,9 +32,11 @@ class FakeNet:
             self.writes.append(body)
             import json as _json
             for item in _json.loads(body):
-                self.expenses = [e for e in self.expenses if e["id"] != item["id"]]
+                bucket = "settlements" if item["coll"] == "settlements" else "expenses"
+                kept = [e for e in getattr(self, bucket) if e["id"] != item["id"]]
                 if not item.get("deleted"):
-                    self.expenses.append({"id": item["id"], "data": item["data"]})
+                    kept.append({"id": item["id"], "data": item["data"]})
+                setattr(self, bucket, kept)
             return None
         if "/rest/v1/records" in url:
             if self.refuse_next_read:
@@ -50,10 +53,9 @@ class FakeNet:
                         {"id": "b", "data": {"name": "B", "isUser": True}, "deleted": False}]
             if coll == "expenses":
                 return [{"id": e["id"], "data": e["data"], "deleted": False} for e in self.expenses]
+            if coll == "settlements":
+                return [{"id": e["id"], "data": e["data"], "deleted": False} for e in self.settlements]
             return []
-        if method == "POST" and "/rest/v1/records" in url:
-            self.writes.append(body)
-            return None
         raise AssertionError(url)
 
 
@@ -277,3 +279,52 @@ def test_not_configured_means_no_dots(monkeypatch):
         monkeypatch.delenv(k, raising=False)
     out = S.missing_ids()
     assert out["configured"] is False and out["ids"] == []
+
+
+def _ledger_with_a_spend_and_a_credit(tmp_path, monkeypatch):
+    from app import db
+    from app import ledger as L
+    from tests.test_self_transfer import sms_debit
+    from tests.test_self_transfer import Tx
+
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "credit.db"))
+    db.init_db()
+    since = S.track_from_ms("2026-11-25")
+    L.set_balance("axis", "Axis", "INR", "BANK_ACCOUNT", "AXIS", "1111", 10_000_000)
+    L.set_manual_splitwise_total("INR", 0)
+    L.sync_transaction(sms_debit(ts=since + 12 * 3_600_000, amount=25_000, id="sms:spend"))
+    L.sync_transaction(Tx(id="sms:in", amountMinor=40_000, type="CREDIT", bank="AXIS", accountLast4="1111",
+                          reference=None, timestamp=since + 13 * 3_600_000))
+    L.rebuild_manual_splitwise_total()
+
+
+def test_money_received_is_saved_as_a_payment_not_an_expense(net, tmp_path, monkeypatch):
+    _ledger_with_a_spend_and_a_credit(tmp_path, monkeypatch)
+    S.options()
+    info = S.link_info("sms:in")
+    assert info["eligible"] and info["payment"]
+    assert S.link_info("sms:spend")["payment"] is False
+    out = S.add_expense(["sms:in"], "Card bill paid by B", "g1", "b")
+    assert out["kind"] == "payment" and out["amountMinor"] == 40_000
+    assert net.expenses == [] and len(net.settlements) == 1
+    rec = net.settlements[0]["data"]
+    assert rec["from"] == "b" and rec["to"] == "a" and rec["amount"] == 40_000
+    assert rec["note"] == "Card bill paid by B" and rec["ledgerIds"] == ["sms:in"] and rec["groupId"] == "g1"
+    assert S.linked_ids(["sms:in"]) == ["sms:in"]
+    assert S.link_info("sms:in")["payment"] is True
+    assert "sms:in" not in S.missing_ids()  # credits never get the amber dot
+
+
+def test_removing_a_payment_deletes_it_from_settlements(net, tmp_path, monkeypatch):
+    _ledger_with_a_spend_and_a_credit(tmp_path, monkeypatch)
+    S.options()
+    S.add_expense(["sms:in"], "bill", "g1", "b")
+    assert S.remove_expense("sms:in")["status"] == "removed"
+    assert net.settlements == [] and S.linked_ids(["sms:in"]) == []
+
+
+def test_spends_and_credits_cannot_be_added_together(net, tmp_path, monkeypatch):
+    _ledger_with_a_spend_and_a_credit(tmp_path, monkeypatch)
+    S.options()
+    with pytest.raises(S.ExpenseError, match="not both"):
+        S.add_expense(["sms:spend", "sms:in"], "x", "g1", "a")
