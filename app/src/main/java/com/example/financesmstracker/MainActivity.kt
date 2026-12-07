@@ -275,6 +275,13 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         resumeExpenseQueue()
         catchUpMissedSms()
+        // Pull what the server already knows (Gmail alerts) so a spend the phone never got as SMS still shows up,
+        // without tapping Sync Gmail. At most once a minute.
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastServerPullAt > 60_000L) {
+            lastServerPullAt = nowMs
+            syncOracleGmailTransactions()
+        }
 
         // onResume is also the recovery point for duplicate rows that were
         // already stored before the current reference-aware matcher shipped.
@@ -475,6 +482,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var readSmsAsked = false
+    private var lastServerPullAt = 0L
 
     internal fun checkAndRequestSmsPermission() {
         when {
