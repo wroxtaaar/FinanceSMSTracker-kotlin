@@ -109,6 +109,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val readSmsLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) catchUpMissedSms()
+        }
+
+    /** Reads the SMS inbox for messages the live receiver missed; saving is idempotent, so this is cheap to repeat. */
+    private fun catchUpMissedSms() {
+        if (!com.example.financesmstracker.receiver.SmsInboxCatchUp.hasPermission(this)) return
+        val app = applicationContext
+        oracleExecutor.execute {
+            val seen = com.example.financesmstracker.receiver.SmsInboxCatchUp.run(app)
+            if (seen > 0) runOnUiThread { loadTransactions() }
+        }
+    }
+
     internal val requestPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
             if (isGranted) {
@@ -117,6 +132,10 @@ class MainActivity : AppCompatActivity() {
                     "SMS Permission Granted",
                     Toast.LENGTH_SHORT
                 ).show()
+                if (!com.example.financesmstracker.receiver.SmsInboxCatchUp.hasPermission(this)) {
+                    readSmsAsked = true
+                    readSmsLauncher.launch(Manifest.permission.READ_SMS)
+                }
             } else {
                 Toast.makeText(
                     this,
@@ -255,6 +274,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         resumeExpenseQueue()
+        catchUpMissedSms()
 
         // onResume is also the recovery point for duplicate rows that were
         // already stored before the current reference-aware matcher shipped.
@@ -454,13 +474,17 @@ class MainActivity : AppCompatActivity() {
         internal const val KEY_LOCAL_HISTORY_CLEARED_SMS_HASHES = "cleared_sms_hashes"
     }
 
+    private var readSmsAsked = false
+
     internal fun checkAndRequestSmsPermission() {
         when {
             ContextCompat.checkSelfPermission(
                 this,
                 Manifest.permission.RECEIVE_SMS
             ) == PackageManager.PERMISSION_GRANTED -> {
-                // Permission already granted.
+                // Receiving is allowed; reading the inbox lets the app catch up on anything it missed.
+                if (com.example.financesmstracker.receiver.SmsInboxCatchUp.hasPermission(this)) catchUpMissedSms()
+                else if (!readSmsAsked) { readSmsAsked = true; readSmsLauncher.launch(Manifest.permission.READ_SMS) }
             }
 
             else -> {

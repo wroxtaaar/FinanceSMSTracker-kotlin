@@ -35,19 +35,32 @@ class SmsReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         Log.d(TAG, "SMS_RECEIVER_ENTERED -> action=${intent.action}")
-        if (intent.action == Telephony.Sms.Intents.SMS_RECEIVED_ACTION) {
-            var lastSender = "?"
-            var lastBody = ""
-            try {
-                val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
-                Log.d(TAG, "SMS_RECEIVER_PARSED_INTENT -> messageParts=${messages?.size ?: 0}")
-                if (!messages.isNullOrEmpty()) {
-                    val sender = messages[0].originatingAddress ?: "UNKNOWN"
-                    val timestamp = messages[0].timestampMillis
-                    val fullBody = messages.joinToString(separator = "") { it.messageBody ?: "" }
-                    lastSender = sender
-                    lastBody = fullBody
+        if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+        try {
+            val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
+            Log.d(TAG, "SMS_RECEIVER_PARSED_INTENT -> messageParts=${messages?.size ?: 0}")
+            if (messages.isNullOrEmpty()) return
+            process(
+                context,
+                messages[0].originatingAddress ?: "UNKNOWN",
+                messages.joinToString(separator = "") { it.messageBody ?: "" },
+                messages[0].timestampMillis
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Error reading received SMS", e)
+        }
+    }
 
+    /**
+     * Everything that happens to one bank SMS. Used for a message that just arrived and for one the inbox
+     * catch-up found later; saving is idempotent (by message hash), so seeing a message twice is harmless.
+     */
+    fun process(context: Context, sender: String, fullBody: String, timestamp: Long) {
+        var lastSender = sender
+        var lastBody = fullBody
+        try {
+            run {
+                run {
                     val trustStatus = SenderTrustManager.classifySender(sender)
                     val smsHash = HashUtil.sha256(fullBody)
 
@@ -265,13 +278,13 @@ class SmsReceiver : BroadcastReceiver() {
                     }
                     dbHelper.close()
                 }
-            } catch (e: Exception) {
-                SmsHandlingLog.record(
-                    context, lastSender, lastBody,
-                    "ERROR: ${e.javaClass.simpleName}: ${e.message}"
-                )
-                Log.e(TAG, "Error processing received SMS pipeline", e)
             }
+        } catch (e: Exception) {
+            SmsHandlingLog.record(
+                context, lastSender, lastBody,
+                "ERROR: ${e.javaClass.simpleName}: ${e.message}"
+            )
+            Log.e(TAG, "Error processing received SMS pipeline", e)
         }
     }
 }
