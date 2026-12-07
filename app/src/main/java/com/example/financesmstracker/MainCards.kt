@@ -14,6 +14,10 @@ import com.example.financesmstracker.integration.OracleAccount
 import com.example.financesmstracker.ui.HomeFormat
 import com.google.android.material.color.MaterialColors
 
+/** Settings: show a card's remaining limit (default) or what is outstanding. The percentage is always used. */
+internal fun MainActivity.showRemainingLimit(): Boolean =
+    getSharedPreferences("card_display", Context.MODE_PRIVATE).getBoolean("show_remaining", true)
+
 internal fun MainActivity.cardMeta() = CardMeta(getSharedPreferences("card_meta", Context.MODE_PRIVATE))
 
 /**
@@ -56,11 +60,14 @@ private fun MainActivity.homeCardTile(group: List<OracleAccount>, meta: CardMeta
     if (limit > 0 && available != null) {
         val used = (limit - available).coerceAtLeast(0L)
         usedPercent = HomeFormat.utilisationPercent(used, limit)
-        usage = HomeFormat.limitLines(formatMinor(used), formatMinor(limit), usedPercent, formatMinor(available.coerceAtLeast(0L)))
+        usage = HomeFormat.limitLine(
+            formatMinor(used), formatMinor(limit), usedPercent, formatMinor(available.coerceAtLeast(0L)), showRemainingLimit()
+        )
     } else if (limit > 0) {
         usedPercent = HomeFormat.utilisationPercent(outstanding, limit)
-        usage = HomeFormat.limitLines(
-            formatMinor(outstanding), formatMinor(limit), usedPercent, formatMinor((limit - outstanding).coerceAtLeast(0L))
+        usage = HomeFormat.limitLine(
+            formatMinor(outstanding), formatMinor(limit), usedPercent, formatMinor((limit - outstanding).coerceAtLeast(0L)),
+            showRemainingLimit()
         )
     } else {
         usedPercent = 0

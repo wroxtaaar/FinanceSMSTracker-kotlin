@@ -312,6 +312,15 @@ internal fun MainActivity.showOracleSettingsDialog() {
         setOnClickListener { onClick() }
     }
 
+    fun cardsLabel() = "Cards show: ${if (showRemainingLimit()) "remaining limit" else "outstanding"}  ›"
+    val cardsRow = linkRow(cardsLabel()) {}
+    cardsRow.setOnClickListener {
+        getSharedPreferences("card_display", Context.MODE_PRIVATE).edit()
+            .putBoolean("show_remaining", !showRemainingLimit()).apply()
+        cardsRow.text = cardsLabel()
+        renderCardCarousel()
+    }
+
     val body = androidx.core.widget.NestedScrollView(this).apply {
         addView(LinearLayout(this@showOracleSettingsDialog).apply {
             orientation = LinearLayout.VERTICAL
@@ -330,6 +339,7 @@ internal fun MainActivity.showOracleSettingsDialog() {
                 addView(linkRow("Theme: ${AppTheme.current(this@showOracleSettingsDialog).label}  ›") {
                     AppTheme.showPicker(this@showOracleSettingsDialog)
                 })
+                addView(cardsRow)
                 addView(linkRow("Check app update  ›") { AppUpdateChecker.checkNow(this@showOracleSettingsDialog) })
             })
         })

@@ -168,6 +168,17 @@ object HomeFormat {
      * what is left. "₹46,136.35 of ₹2,06,000.00 (21%)" then "₹1,61,863.65 left". [shared] marks one limit used
      * by several cards.
      */
+    /**
+     * The card figure as one line, whichever the person chose in Settings. The percentage is always how much of
+     * the limit is used: "₹10,331.95 left of ₹2,45,000.00 (95%)" or "₹2,34,668.05 outstanding of ₹2,45,000.00 (95%)".
+     */
+    fun limitLine(
+        usedText: String, limitText: String, usedPercent: Int, leftText: String,
+        showRemaining: Boolean, shared: Boolean = false
+    ): String =
+        (if (showRemaining) "$leftText left" else "$usedText outstanding") +
+            " of $limitText" + (if (shared) " shared" else "") + " ($usedPercent%)"
+
     fun limitLines(usedText: String, limitText: String, usedPercent: Int, leftText: String, shared: Boolean = false): String =
         "$usedText of $limitText" + (if (shared) " shared" else "") + " ($usedPercent%)\n$leftText left"
 

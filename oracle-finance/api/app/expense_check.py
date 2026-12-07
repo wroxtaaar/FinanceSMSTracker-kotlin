@@ -426,6 +426,8 @@ def build_settlement(txs, description, group, payer_id, people, now_ms):
         if payer_id not in group["members"]:
             raise ExpenseError("The payer is not a member of that group")
         others = [m for m in group["members"] if m != payer_id]
+        users = {p["id"] for p in people if p["isUser"]}
+        others.sort(key=lambda m: m not in users)  # the money lands with one of the two logins first
     else:
         others = [p["id"] for p in people if p["isUser"] and p["id"] != payer_id]
     if not others:

@@ -238,11 +238,7 @@ class TransactionAdapter(
             }
             AppTheme.DARK_LEDGER -> {
                 holder.icon.visibility = View.GONE
-                holder.dot.visibility = View.VISIBLE
-                holder.dot.background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(HomeFormat.categoryStyle(tx.category).color)
-                }
+                holder.dot.visibility = View.GONE // the coloured category dots were confusing next to the amber "not in Expense" dot
                 holder.amount.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 holder.amount.textSize = 16f
             }

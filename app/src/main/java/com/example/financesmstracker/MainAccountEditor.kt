@@ -180,8 +180,9 @@ private fun MainActivity.renderCardSummary(
             progress = usedPercent
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8))
         })
-        usage = HomeFormat.limitLines(
-            formatMinor(used), formatMinor(limitMinor), usedPercent, formatMinor(available.coerceAtLeast(0L)), shared
+        usage = HomeFormat.limitLine(
+            formatMinor(used), formatMinor(limitMinor), usedPercent, formatMinor(available.coerceAtLeast(0L)),
+            showRemainingLimit(), shared
         )
     } else if (limitMinor > 0) {
         val ownPercent = HomeFormat.utilisationPercent(own, limitMinor)
@@ -193,13 +194,14 @@ private fun MainActivity.renderCardSummary(
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8))
         })
         usage = if (shared) {
-            HomeFormat.limitLines(
+            HomeFormat.limitLine(
                 formatMinor(combined), formatMinor(limitMinor), groupPercent,
-                formatMinor((limitMinor - combined).coerceAtLeast(0L)), shared = true
+                formatMinor((limitMinor - combined).coerceAtLeast(0L)), showRemainingLimit(), shared = true
             )
         } else {
-            HomeFormat.limitLines(
-                formatMinor(own), formatMinor(limitMinor), ownPercent, formatMinor((limitMinor - own).coerceAtLeast(0L))
+            HomeFormat.limitLine(
+                formatMinor(own), formatMinor(limitMinor), ownPercent, formatMinor((limitMinor - own).coerceAtLeast(0L)),
+                showRemainingLimit()
             )
         }
     }

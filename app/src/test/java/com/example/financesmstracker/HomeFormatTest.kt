@@ -94,6 +94,18 @@ class HomeFormatTest {
     }
 
     @Test
+    fun theCardLineShowsEitherTheRemainingLimitOrWhatIsOutstandingWithTheSameUsedPercent() {
+        assertEquals(
+            "₹10,331.95 left of ₹2,45,000.00 (95%)",
+            HomeFormat.limitLine("₹2,34,668.05", "₹2,45,000.00", 95, "₹10,331.95", showRemaining = true)
+        )
+        assertEquals(
+            "₹2,34,668.05 outstanding of ₹2,45,000.00 shared (95%)",
+            HomeFormat.limitLine("₹2,34,668.05", "₹2,45,000.00", 95, "₹10,331.95", showRemaining = false, shared = true)
+        )
+    }
+
+    @Test
     fun theSyncDialogNamesTheDifferenceAndWhichSideIsHigher() {
         val money = { minor: Long -> "₹" + minor / 100 }
         assertEquals(

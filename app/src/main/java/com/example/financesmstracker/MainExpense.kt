@@ -381,8 +381,18 @@ internal fun MainActivity.showAddToExpenseDialog(
     fun failedNote(): String? =
         if (job != null && job.failed) "Not added last time: " + ExpensePendingLogic.friendly(job.error) else null
 
+    // For a payment, "who paid you" can be anyone in the chosen group (a friend, not only the two logins).
+    fun payerChoices(opts: ExpenseOptions, groupId: String?): List<com.example.financesmstracker.integration.ExpensePerson> {
+        val base = opts.people.filter { it.isUser }.ifEmpty { opts.people }
+        if (!isPayment) return base
+        val members = opts.groups.firstOrNull { it.id == groupId }?.members ?: return base
+        return opts.people.filter { it.id in members }.ifEmpty { base }
+    }
+
     fun applyOptions(opts: ExpenseOptions) {
-        val people = opts.people.filter { it.isUser }.ifEmpty { opts.people }
+        val wantedGroup = if (options != null && groupTouched) currentGroupId()
+        else job?.groupId ?: currentLink?.groupId ?: prefs.getString(KEY_LAST_GROUP, null)
+        val people = payerChoices(opts, wantedGroup)
         if (people.isEmpty()) {
             showNote("The Expense app has no people yet. Open it once.")
             return
@@ -400,8 +410,6 @@ internal fun MainActivity.showAddToExpenseDialog(
         payerSpinner.adapter = ArrayAdapter(
             this, android.R.layout.simple_spinner_dropdown_item, people.map { it.name.ifBlank { "Someone" } }
         )
-        val wantedGroup = if (keepGroup) pickedGroup
-        else job?.groupId ?: currentLink?.groupId ?: prefs.getString(KEY_LAST_GROUP, null)
         val groupIndex = opts.groups.indexOfFirst { it.id == wantedGroup }
         groupSpinner.setSelection(if (groupIndex >= 0) groupIndex + 1 else 0)
         val wantedPayer = if (keepPayer) pickedPayer
@@ -413,6 +421,26 @@ internal fun MainActivity.showAddToExpenseDialog(
             people.indexOfFirst { it.id != wantedPayer }.takeIf { it >= 0 } ?: 0
         } else people.indexOfFirst { it.id == wantedPayer }.coerceAtLeast(0)
         payerSpinner.setSelection(payerIndex)
+        if (isPayment) {
+            groupSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                    val o = options ?: return
+                    val choices = payerChoices(o, o.groups.getOrNull(pos - 1)?.id)
+                    if (choices.map { it.id } == users.map { it.id }) return
+                    val keep = currentPayerId()
+                    users = choices
+                    payerSpinner.adapter = ArrayAdapter(
+                        this@showAddToExpenseDialog, android.R.layout.simple_spinner_dropdown_item,
+                        choices.map { it.name.ifBlank { "Someone" } }
+                    )
+                    val last = prefs.getString(KEY_LAST_PAYER, null)
+                    val index = choices.indexOfFirst { it.id == keep }.takeIf { it >= 0 && payerTouched }
+                        ?: choices.indexOfFirst { it.id != last }.takeIf { it >= 0 } ?: 0
+                    payerSpinner.setSelection(index)
+                }
+                override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
+            }
+        }
         groupSpinner.isEnabled = true
         payerSpinner.isEnabled = true
         showNote(failedNote())
