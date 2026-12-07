@@ -234,7 +234,7 @@ internal fun MainActivity.showSplitwiseGroupsSheet() {
             })
         }
         if (shown != null) {
-            list.addView(tapRow("Sync the home Splitwise total from the Expense app  ›") {
+            list.addView(tapRow("Sync Splitwise  ›") {
                 syncSplitwiseFromExpense(shown.id) { sheetRef?.dismiss() }
             })
         }
