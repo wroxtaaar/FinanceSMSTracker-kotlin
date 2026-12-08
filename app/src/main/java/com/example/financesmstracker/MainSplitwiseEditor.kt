@@ -341,8 +341,12 @@ internal fun MainActivity.showSplitwiseChangesDialog() {
     if (!beginAction("splitwise-changes")) return
     oracleExecutor.execute {
         val client = FinanceSyncClient(this@showSplitwiseChangesDialog)
+        // The Expense check is the slow one: start it first and read the changes while it runs.
+        var expense: Result<com.example.financesmstracker.integration.ExpenseCheck> =
+            Result.failure(IllegalStateException("not loaded"))
+        val expenseThread = Thread { expense = client.fetchExpenseCheck() }.also { it.start() }
         val result = client.fetchSplitwiseChanges()
-        val expense = client.fetchExpenseCheck()
+        expenseThread.join()
         runOnUiThread {
             endAction("splitwise-changes")
             result.onSuccess { changes ->

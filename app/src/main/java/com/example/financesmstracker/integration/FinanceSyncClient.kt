@@ -175,9 +175,15 @@ class FinanceSyncClient(
         context.getSharedPreferences("splitwise_comparison", Context.MODE_PRIVATE).edit().apply {
             if (selected == null) remove("expense_amount_minor")
             else putLong("expense_amount_minor", selected.totalMinor)
+            // When the phone last read it, so Home can tell a fresh comparison from an old one.
+            putLong("expense_checked_at", System.currentTimeMillis())
         }.apply()
         return people
     }
+
+    /** When the Expense total on this phone was last read from the server (0 if never). No network request. */
+    fun expenseCheckedAtMillis(): Long =
+        context.getSharedPreferences("splitwise_comparison", Context.MODE_PRIVATE).getLong("expense_checked_at", 0L)
 
     /** Last successful Expense-app total; this accessor never performs a network request. */
     fun cachedExpenseAppTotalMinor(): Long? {

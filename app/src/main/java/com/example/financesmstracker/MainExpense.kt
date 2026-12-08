@@ -105,6 +105,7 @@ internal fun MainActivity.setupExpenseQueue() {
                     ExpenseMissingCache.remove(this@setupExpenseQueue, item.oracleIds)
                     adapter.setMissing(ExpenseMissingCache.all(this@setupExpenseQueue))
                     refreshExpenseMissing()
+                    refreshExpenseTotalQuietly(force = true)
                     Toast.makeText(this@setupExpenseQueue, "Added to Expense", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(
@@ -161,6 +162,25 @@ internal fun MainActivity.refreshExpenseMissing() {
 internal fun MainActivity.refreshExpenseMissingSoon() {
     missingRefreshHandler.removeCallbacksAndMessages(null)
     missingRefreshHandler.postDelayed({ refreshExpenseMissing() }, 6_000L)
+}
+
+/**
+ * Keeps the phone's copy of the Expense total fresh, so the Splitwise triangle is already right when Home opens
+ * and tapping never waits on the network. Reads the server's own copy (instant on its side), not the Expense app.
+ * [force] skips the two-minute spacing: used right after an expense was added or removed.
+ */
+internal fun MainActivity.refreshExpenseTotalQuietly(force: Boolean = false) {
+    val age = System.currentTimeMillis() - FinanceSyncClient(this).expenseCheckedAtMillis()
+    if (!force && age in 0L until 120_000L) return
+    // A forced refresh is never dropped: an earlier read may predate the expense that was just added.
+    if (!force && !beginAction("expense-total")) return
+    oracleExecutor.execute {
+        val result = FinanceSyncClient(this@refreshExpenseTotalQuietly).fetchExpenseBalances()
+        runOnUiThread {
+            endAction("expense-total")
+            if (result.isSuccess) renderSplitwiseDifference()
+        }
+    }
 }
 
 internal fun MainActivity.releaseExpenseQueue() {
@@ -323,6 +343,7 @@ internal fun MainActivity.showAddToExpenseDialog(
                     result.onSuccess {
                         ExpenseLinkedCache.markUnlinked(this@showAddToExpenseDialog, ids)
                         refreshExpenseMissing() // it is missing from Expense again
+                        refreshExpenseTotalQuietly(force = true)
                         Toast.makeText(this@showAddToExpenseDialog, "Removed from Expense", Toast.LENGTH_SHORT).show()
                         sheet.dismiss()
                         onDone()

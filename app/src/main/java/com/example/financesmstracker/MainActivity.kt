@@ -294,6 +294,7 @@ class MainActivity : AppCompatActivity() {
         loadTransactions()
         updateNotificationAccessStatus()
         loadOracleSummary()
+        refreshExpenseTotalQuietly() // at most every two minutes
         AppUpdateChecker.onAvailableChanged = { refreshUpdateButton() }
         refreshUpdateButton()
         AppUpdateChecker.check(this)
@@ -418,7 +419,13 @@ class MainActivity : AppCompatActivity() {
         val amount = kotlin.math.abs(difference)
         textViewSplitwiseDifference.text = (if (higher) "▲ " else "▼ ") + formatMinor(amount)
         textViewSplitwiseDifference.setTextColor(Color.parseColor(if (higher) "#2E9E5B" else "#D64545"))
-        textViewSplitwiseDifference.contentDescription = (if (higher) "Finance app is higher by " else "Finance app is lower by ") + formatMinor(amount)
+        val checkedAt = FinanceSyncClient(this).expenseCheckedAtMillis()
+        // Unknown (0) is not "old": only a value known to be over half an hour old is dimmed.
+        val stale = checkedAt > 0L && System.currentTimeMillis() - checkedAt > 30 * 60_000L
+        textViewSplitwiseDifference.alpha = if (stale) 0.5f else 1f
+        textViewSplitwiseDifference.contentDescription =
+            (if (higher) "Finance app is higher by " else "Finance app is lower by ") + formatMinor(amount) +
+                (if (stale) ". Expense app last checked over 30 minutes ago" else "")
         textViewSplitwiseDifference.visibility = View.VISIBLE
     }
 
