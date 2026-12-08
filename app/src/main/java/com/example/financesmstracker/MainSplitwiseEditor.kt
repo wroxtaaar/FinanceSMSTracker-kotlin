@@ -283,57 +283,71 @@ internal fun MainActivity.showSplitwiseGroupsSheet() {
  */
 internal fun MainActivity.syncSplitwiseFromExpense(personId: String, onDone: () -> Unit = {}) {
     if (!beginAction("splitwise-sync")) return
-    Toast.makeText(this, "Reading the Expense app…", Toast.LENGTH_SHORT).show()
-    oracleExecutor.execute {
-        val client = FinanceSyncClient(this@syncSplitwiseFromExpense)
-        val fresh = client.refreshExpenseBalances()
-        val current = client.fetchManualSplitwiseTotal()
-        runOnUiThread {
-            endAction("splitwise-sync")
-            renderSplitwiseDifference()
-            val person = fresh.getOrNull()?.firstOrNull { it.id == personId }
-            if (person == null || current.isFailure) {
-                Toast.makeText(
-                    this@syncSplitwiseFromExpense,
-                    "Could not read the Expense app: " + (fresh.exceptionOrNull()?.message ?: current.exceptionOrNull()?.message ?: "unavailable"),
-                    Toast.LENGTH_LONG
-                ).show()
-                return@runOnUiThread
-            }
-            val old = current.getOrDefault(0L)
-            val new = person.totalMinor
-            if (old == new) {
-                Toast.makeText(this@syncSplitwiseFromExpense, "Already in sync: " + formatMinor(new), Toast.LENGTH_LONG).show()
-                return@runOnUiThread
-            }
-            MaterialAlertDialogBuilder(this@syncSplitwiseFromExpense)
-                .setTitle("Sync Splitwise total")
-                .setMessage(
-                    "Home Splitwise total: ${formatMinor(old)}\n" +
-                        "Expense app (${person.name.ifBlank { "this account" }}, ticked groups only): ${formatMinor(new)}\n" +
-                        (HomeFormat.differenceLine(old, new) { formatMinor(it) }?.let { it + "\n" } ?: "") +
-                        "\nOnly this app changes. Nothing is written to the Expense app."
-                )
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Set to ${formatMinor(new)}") { _, _ ->
-                    oracleExecutor.execute {
-                        val saved = FinanceSyncClient(this@syncSplitwiseFromExpense).updateManualSplitwiseTotal(new)
-                        runOnUiThread {
-                            saved.onSuccess {
-                                onDone()
-                                loadOracleSummary()
-                                Toast.makeText(this@syncSplitwiseFromExpense, "Splitwise total synced from Expense: " + formatMinor(new), Toast.LENGTH_LONG).show()
-                            }.onFailure { error ->
-                                Toast.makeText(
-                                    this@syncSplitwiseFromExpense, "Could not update: " + (error.message ?: "unavailable"), Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        }
+
+    // Use the Expense balance already cached on this phone. Tapping Sync does not
+    // refresh or read either server endpoint.
+    val client = FinanceSyncClient(this)
+    val person = client.cachedExpenseBalances()?.firstOrNull { it.id == personId }
+    val comparisonPrefs = getSharedPreferences("splitwise_comparison", MODE_PRIVATE)
+    val old = if (comparisonPrefs.contains("finance_amount_minor")) {
+        comparisonPrefs.getLong("finance_amount_minor", Long.MIN_VALUE)
+    } else {
+        Long.MIN_VALUE
+    }
+
+    endAction("splitwise-sync")
+    if (person == null || old == Long.MIN_VALUE) {
+        Toast.makeText(
+            this,
+            if (person == null) "No cached Expense total yet. Open the Splitwise screen or wait for Home refresh first."
+            else "No cached Finance Splitwise total yet. Refresh Home first.",
+            Toast.LENGTH_LONG
+        ).show()
+        return
+    }
+
+    val new = person.totalMinor
+    if (old == new) {
+        Toast.makeText(this, "Already in sync: " + formatMinor(new), Toast.LENGTH_LONG).show()
+        return
+    }
+
+    MaterialAlertDialogBuilder(this)
+        .setTitle("Sync Splitwise total")
+        .setMessage(
+            "Using the Expense app total last saved on this phone.\n\n" +
+                "Home Splitwise total: \${formatMinor(old)}\n" +
+                "Cached Expense app (\${person.name.ifBlank { "this account" }}, ticked groups only): \${formatMinor(new)}\n" +
+                (HomeFormat.differenceLine(old, new) { formatMinor(it) }?.let { it + "\n" } ?: "") +
+                "\nOnly this app changes. Nothing is written to the Expense app."
+        )
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton("Set to \${formatMinor(new)}") { _, _ ->
+            oracleExecutor.execute {
+                // The only network call in this flow persists the new Finance total.
+                val saved = FinanceSyncClient(this@syncSplitwiseFromExpense).updateManualSplitwiseTotal(new)
+                runOnUiThread {
+                    saved.onSuccess {
+                        comparisonPrefs.edit().putLong("finance_amount_minor", new).apply()
+                        textViewSplitwiseReceivable.text = formatMinor(new)
+                        renderSplitwiseDifference()
+                        onDone()
+                        Toast.makeText(
+                            this@syncSplitwiseFromExpense,
+                            "Splitwise total synced from cached Expense amount: " + formatMinor(new),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }.onFailure { error ->
+                        Toast.makeText(
+                            this@syncSplitwiseFromExpense,
+                            "Could not update: " + (error.message ?: "unavailable"),
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
-                .show()
+            }
         }
-    }
+        .show()
 }
 
 /** Lists what the app counted since the Splitwise total was last set, to compare with the Splitwise app. */
