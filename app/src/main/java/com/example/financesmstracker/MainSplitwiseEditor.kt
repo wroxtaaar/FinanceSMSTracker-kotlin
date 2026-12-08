@@ -316,13 +316,13 @@ internal fun MainActivity.syncSplitwiseFromExpense(personId: String, onDone: () 
         .setTitle("Sync Splitwise total")
         .setMessage(
             "Using the Expense app total last saved on this phone.\n\n" +
-                "Home Splitwise total: \${formatMinor(old)}\n" +
-                "Cached Expense app (\${person.name.ifBlank { "this account" }}, ticked groups only): \${formatMinor(new)}\n" +
+                "Home Splitwise total: ${formatMinor(old)}\n" +
+                "Cached Expense app (${person.name.ifBlank { "this account" }}, ticked groups only): ${formatMinor(new)}\n" +
                 (HomeFormat.differenceLine(old, new) { formatMinor(it) }?.let { it + "\n" } ?: "") +
                 "\nOnly this app changes. Nothing is written to the Expense app."
         )
         .setNegativeButton("Cancel", null)
-        .setPositiveButton("Set to \${formatMinor(new)}") { _, _ ->
+        .setPositiveButton("Set to ${formatMinor(new)}") { _, _ ->
             oracleExecutor.execute {
                 // The only network call in this flow persists the new Finance total.
                 val saved = FinanceSyncClient(this@syncSplitwiseFromExpense).updateManualSplitwiseTotal(new)
