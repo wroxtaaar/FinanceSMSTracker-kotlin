@@ -238,9 +238,37 @@ internal fun MainActivity.showSplitwiseGroupsSheet() {
             })
         }
         if (shown != null) {
-            list.addView(tapRow("Sync Splitwise  ›") {
-                syncSplitwiseFromExpense(shown.id) { sheetRef?.dismiss() }
-            })
+            val comparisonPrefs = getSharedPreferences("splitwise_comparison", android.content.Context.MODE_PRIVATE)
+            val financeAmount = if (comparisonPrefs.contains("finance_amount_minor")) {
+                comparisonPrefs.getLong("finance_amount_minor", Long.MIN_VALUE)
+            } else Long.MIN_VALUE
+            val difference = if (financeAmount == Long.MIN_VALUE) null else financeAmount - shown.totalMinor
+            val syncRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(14), dp(14), dp(14))
+                isClickable = true
+                isFocusable = true
+                background = android.util.TypedValue().let { value ->
+                    theme.resolveAttribute(android.R.attr.selectableItemBackground, value, true)
+                    androidx.core.content.ContextCompat.getDrawable(context, value.resourceId)
+                }
+                addView(android.widget.TextView(context).apply {
+                    text = "Sync Splitwise  ›"
+                    textSize = 15f
+                    setTextColor(currentTextColor)
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                if (difference != null && difference != 0L) {
+                    addView(android.widget.TextView(context).apply {
+                        text = (if (difference > 0L) "▲ " else "▼ ") + formatMinor(kotlin.math.abs(difference))
+                        textSize = 14f
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        setTextColor(if (difference > 0L) owedColor else oweColor)
+                    })
+                }
+                setOnClickListener { syncSplitwiseFromExpense(shown.id) { sheetRef?.dismiss() } }
+            }
+            list.addView(syncRow)
         }
         list.addView(tapRow("Edit the Splitwise total used on the home screen  ›") { showManualSplitwiseDialog() })
         list.addView(tapRow("Changes since the total was set  ›") { showSplitwiseChangesDialog() })
@@ -288,7 +316,7 @@ internal fun MainActivity.syncSplitwiseFromExpense(personId: String, onDone: () 
     // refresh or read either server endpoint.
     val client = FinanceSyncClient(this)
     val person = client.cachedExpenseBalances()?.firstOrNull { it.id == personId }
-    val comparisonPrefs = getSharedPreferences("splitwise_comparison", MODE_PRIVATE)
+    val comparisonPrefs = getSharedPreferences("splitwise_comparison", android.content.Context.MODE_PRIVATE)
     val old = if (comparisonPrefs.contains("finance_amount_minor")) {
         comparisonPrefs.getLong("finance_amount_minor", Long.MIN_VALUE)
     } else {
