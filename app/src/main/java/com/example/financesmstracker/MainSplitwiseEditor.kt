@@ -174,7 +174,10 @@ internal fun MainActivity.showSplitwiseGroupsSheet() {
                     oracleExecutor.execute {
                         val saved = FinanceSyncClient(this@showSplitwiseGroupsSheet).setExpenseGroupCounted(g.id, checked)
                         runOnUiThread {
-                            saved.onSuccess { fresh -> people = fresh }.onFailure { error ->
+                            saved.onSuccess { fresh ->
+                                people = fresh
+                                renderSplitwiseDifference()
+                            }.onFailure { error ->
                                 Toast.makeText(
                                     this@showSplitwiseGroupsSheet, "Could not save: " + (error.message ?: "unavailable"), Toast.LENGTH_LONG
                                 ).show()
@@ -262,6 +265,7 @@ internal fun MainActivity.showSplitwiseGroupsSheet() {
             loading = false
             result.onSuccess { fresh ->
                 people = fresh
+                renderSplitwiseDifference()
                 render()
             }.onFailure {
                 if (people.isEmpty()) {
