@@ -209,7 +209,8 @@ internal fun MainActivity.showSplitwiseGroupsSheet() {
                     setOnClickListener {
                         val next = people[(people.indexOf(shown) + 1) % people.size]
                         shownId = next.id
-                        prefs.edit().putString("person", next.id).apply()
+                        client.selectCachedExpensePerson(next.id)
+                        renderSplitwiseDifference()
                         render()
                     }
                 })
