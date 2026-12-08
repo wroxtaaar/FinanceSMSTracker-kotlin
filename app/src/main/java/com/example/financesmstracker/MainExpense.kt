@@ -175,7 +175,9 @@ internal fun MainActivity.refreshExpenseTotalQuietly(force: Boolean = false) {
     // A forced refresh is never dropped: an earlier read may predate the expense that was just added.
     if (!force && !beginAction("expense-total")) return
     oracleExecutor.execute {
-        val result = FinanceSyncClient(this@refreshExpenseTotalQuietly).fetchExpenseBalances()
+        // Read the Expense app directly so manual entries made there are included immediately.
+        // If that live read fails, the server returns its last saved balance as a fallback.
+        val result = FinanceSyncClient(this@refreshExpenseTotalQuietly).refreshExpenseBalances()
         runOnUiThread {
             endAction("expense-total")
             if (result.isSuccess) renderSplitwiseDifference()
