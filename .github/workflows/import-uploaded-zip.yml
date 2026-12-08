@@ -12,10 +12,9 @@ permissions:
   contents: write
   actions: write
 
-# Share the Android workflow's concurrency group so this import supersedes
-# any build started for the archive-only commit.
+# Keep this one-time importer independent of the regular Android build group.
 concurrency:
-  group: android-${{ github.ref }}
+  group: zip-import-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -45,8 +44,8 @@ jobs:
             SOURCE_DIR="$RUNNER_TEMP/finance-source"
           fi
 
-          # Overlay the archive's project files onto the repository while
-          # preserving Git metadata. This updates existing files and adds new ones.
+          # Overlay project files while preserving Git metadata and existing
+          # server-only files that are not part of the uploaded source archive.
           rsync -a --exclude='.git/' "$SOURCE_DIR/" ./
 
           rm -f "$ARCHIVE"
