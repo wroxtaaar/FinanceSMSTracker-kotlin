@@ -290,6 +290,7 @@ internal fun MainActivity.syncSplitwiseFromExpense(personId: String, onDone: () 
         val current = client.fetchManualSplitwiseTotal()
         runOnUiThread {
             endAction("splitwise-sync")
+            renderSplitwiseDifference()
             val person = fresh.getOrNull()?.firstOrNull { it.id == personId }
             if (person == null || current.isFailure) {
                 Toast.makeText(
