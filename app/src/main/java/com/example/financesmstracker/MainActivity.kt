@@ -72,6 +72,7 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var textViewBankCash: TextView
     internal lateinit var textViewCardOutstanding: TextView
     internal lateinit var textViewSplitwiseReceivable: TextView
+    internal lateinit var textViewSplitwiseDifference: TextView
     internal lateinit var textViewEmiNote: TextView
     internal lateinit var buttonOracleSettings: Button
     internal lateinit var buttonGmailSync: Button
@@ -186,6 +187,7 @@ class MainActivity : AppCompatActivity() {
         textViewBankCash = findViewById(R.id.textViewBankCash)
         textViewCardOutstanding = findViewById(R.id.textViewCardOutstanding)
         textViewSplitwiseReceivable = findViewById(R.id.textViewSplitwiseReceivable)
+        textViewSplitwiseDifference = findViewById(R.id.textViewSplitwiseDifference)
         textViewEmiNote = findViewById(R.id.textViewEmiNote)
         buttonOracleSettings = findViewById(R.id.buttonOracleSettings)
         buttonGmailSync = findViewById(R.id.buttonGmailSync)
@@ -389,8 +391,34 @@ class MainActivity : AppCompatActivity() {
         textViewTrueAvailable.text = formatMinor(summary.trueAvailableMinor)
         textViewBankCash.text = formatMinor(summary.bankCashMinor)
         textViewSplitwiseReceivable.text = formatMinor(summary.splitwiseReceivableMinor)
+        getSharedPreferences("splitwise_comparison", Context.MODE_PRIVATE).edit()
+            .putLong("finance_amount_minor", summary.splitwiseReceivableMinor).apply()
+        renderSplitwiseDifference()
         textViewCardOutstanding.text = formatMinor(summary.creditCardOutstandingMinor)
         renderEmiNote(summary.emiReservations)
+    }
+
+    /** Compare locally cached receivable totals; equal or unavailable values show nothing. */
+    internal fun renderSplitwiseDifference() {
+        val prefs = getSharedPreferences("splitwise_comparison", Context.MODE_PRIVATE)
+        val financeAmount = prefs.getLong("finance_amount_minor", Long.MIN_VALUE)
+        val expenseAmount = FinanceSyncClient(this).cachedExpenseAppTotalMinor()
+        if (financeAmount == Long.MIN_VALUE || expenseAmount == null) {
+            textViewSplitwiseDifference.visibility = View.GONE
+            return
+        }
+        val difference = financeAmount - expenseAmount
+        if (difference == 0L) {
+            textViewSplitwiseDifference.text = ""
+            textViewSplitwiseDifference.visibility = View.GONE
+            return
+        }
+        val higher = difference > 0L
+        val amount = kotlin.math.abs(difference)
+        textViewSplitwiseDifference.text = (if (higher) "▲ " else "▼ ") + formatMinor(amount)
+        textViewSplitwiseDifference.setTextColor(Color.parseColor(if (higher) "#2E9E5B" else "#D64545"))
+        textViewSplitwiseDifference.contentDescription = (if (higher) "Finance app is higher by " else "Finance app is lower by ") + formatMinor(amount)
+        textViewSplitwiseDifference.visibility = View.VISIBLE
     }
 
     /** A quiet line for loan EMIs still to be debited; the low-balance warning is the only emphasis. */
