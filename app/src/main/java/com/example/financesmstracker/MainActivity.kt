@@ -417,7 +417,7 @@ class MainActivity : AppCompatActivity() {
         }
         val higher = difference > 0L
         val amount = kotlin.math.abs(difference)
-        textViewSplitwiseDifference.text = (if (higher) "▲ " else "▼ ") + formatMinor(amount)
+        textViewSplitwiseDifference.text = if (higher) "▲" else "▼"
         textViewSplitwiseDifference.setTextColor(Color.parseColor(if (higher) "#2E9E5B" else "#D64545"))
         val checkedAt = FinanceSyncClient(this).expenseCheckedAtMillis()
         // Unknown (0) is not "old": only a value known to be over half an hour old is dimmed.
