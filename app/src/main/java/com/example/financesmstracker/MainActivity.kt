@@ -188,6 +188,7 @@ class MainActivity : AppCompatActivity() {
         textViewCardOutstanding = findViewById(R.id.textViewCardOutstanding)
         textViewSplitwiseReceivable = findViewById(R.id.textViewSplitwiseReceivable)
         textViewSplitwiseDifference = findViewById(R.id.textViewSplitwiseDifference)
+        renderSplitwiseDifference() // show the last known comparison immediately, before any refresh
         textViewEmiNote = findViewById(R.id.textViewEmiNote)
         buttonOracleSettings = findViewById(R.id.buttonOracleSettings)
         buttonGmailSync = findViewById(R.id.buttonGmailSync)
