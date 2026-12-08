@@ -115,8 +115,7 @@ class FinanceSyncClient(
         if (token.isBlank()) return Result.failure(IllegalStateException("Oracle sync token is not configured"))
         return get("/api/v1/expense/balances").map { raw ->
             // Keep a copy on the phone so the Splitwise screen can open instantly next time.
-            context.getSharedPreferences("expense_balance_view", Context.MODE_PRIVATE).edit().putString("json", raw).apply()
-            ExpenseBalancePerson.parseAll(JSONObject(raw))
+            cacheExpenseBalances(raw)
         }
     }
 
@@ -150,8 +149,7 @@ class FinanceSyncClient(
         if (baseUrl.isBlank()) return Result.failure(IllegalStateException("Oracle URL is not configured"))
         if (token.isBlank()) return Result.failure(IllegalStateException("Oracle sync token is not configured"))
         return post("/api/v1/expense/balances/refresh", "{}").map { raw ->
-            context.getSharedPreferences("expense_balance_view", Context.MODE_PRIVATE).edit().putString("json", raw).apply()
-            ExpenseBalancePerson.parseAll(JSONObject(raw))
+            cacheExpenseBalances(raw)
         }
     }
 
@@ -164,9 +162,38 @@ class FinanceSyncClient(
         if (token.isBlank()) return Result.failure(IllegalStateException("Oracle sync token is not configured"))
         val body = JSONObject().put("groupId", groupId).put("counted", counted).toString()
         return post("/api/v1/expense/groups/counted", body).map { raw ->
-            context.getSharedPreferences("expense_balance_view", Context.MODE_PRIVATE).edit().putString("json", raw).apply()
-            ExpenseBalancePerson.parseAll(JSONObject(raw))
+            cacheExpenseBalances(raw)
         }
+    }
+
+    private fun cacheExpenseBalances(raw: String): List<ExpenseBalancePerson> {
+        val people = ExpenseBalancePerson.parseAll(JSONObject(raw))
+        val prefs = context.getSharedPreferences("expense_balance_view", Context.MODE_PRIVATE)
+        val selectedId = prefs.getString("person", null)
+        val selected = people.firstOrNull { it.id == selectedId } ?: people.maxByOrNull { it.totalMinor }
+        prefs.edit().putString("json", raw).apply()
+        context.getSharedPreferences("splitwise_comparison", Context.MODE_PRIVATE).edit().apply {
+            if (selected == null) remove("expense_amount_minor")
+            else putLong("expense_amount_minor", selected.totalMinor)
+        }.apply()
+        return people
+    }
+
+    /** Last successful Expense-app total; this accessor never performs a network request. */
+    fun cachedExpenseAppTotalMinor(): Long? {
+        val prefs = context.getSharedPreferences("splitwise_comparison", Context.MODE_PRIVATE)
+        return if (prefs.contains("expense_amount_minor")) prefs.getLong("expense_amount_minor", 0L) else null
+    }
+
+    /** Keep the comparison cache aligned when the displayed Expense account changes. */
+    fun selectCachedExpensePerson(personId: String) {
+        val viewPrefs = context.getSharedPreferences("expense_balance_view", Context.MODE_PRIVATE)
+        viewPrefs.edit().putString("person", personId).apply()
+        val selected = cachedExpenseBalances()?.firstOrNull { it.id == personId }
+        context.getSharedPreferences("splitwise_comparison", Context.MODE_PRIVATE).edit().apply {
+            if (selected == null) remove("expense_amount_minor")
+            else putLong("expense_amount_minor", selected.totalMinor)
+        }.apply()
     }
 
     /** The last balances this phone saw (instant, may be a little old), or null. */
