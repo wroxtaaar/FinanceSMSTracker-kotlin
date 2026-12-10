@@ -27,12 +27,16 @@ object MessagesCardPaymentNotifications {
      */
     val PACKAGES = setOf(PACKAGE, "com.samsung.android.messaging", "com.android.mms")
 
-    fun handle(context: Context, sbn: StatusBarNotification) {
+    fun handle(context: Context, sbn: StatusBarNotification, bankTitleOnly: Boolean = false) {
         if ((sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
         val content = NotificationContent.from(sbn.notification.extras)
         val title = content.title.orEmpty()
         if (looksLikePhoneNumber(title)) return
+        // From a messaging app we don't know by name, only a chat titled like a bank is looked at.
+        if (bankTitleOnly && com.example.financesmstracker.parser.SenderTrustManager.classifySender(title) !=
+            com.example.financesmstracker.parser.SenderTrustStatus.TRUSTED
+        ) return
         val body = (content.bigText ?: content.text).orEmpty().trim()
         if (body.isEmpty()) return
 

@@ -143,6 +143,17 @@ class GmailNotificationListenerService : NotificationListenerService() {
             return
         }
 
+        // Any other messaging app (phone makers ship their own): a chat titled like a bank is read the same way.
+        if (sbn.packageName != GMAIL_PACKAGE && sbn.packageName != CRED_PACKAGE &&
+            sbn.notification.category == Notification.CATEGORY_MESSAGE
+        ) {
+            notificationExecutor.execute {
+                runCatching { MessagesCardPaymentNotifications.handle(applicationContext, sbn, bankTitleOnly = true) }
+                    .onFailure { Log.e(TAG, "Bank chat notification failed", it) }
+            }
+            return
+        }
+
         if (sbn.packageName != GMAIL_PACKAGE && sbn.packageName != CRED_PACKAGE) return
 
         if (sbn.packageName == CRED_PACKAGE) {
