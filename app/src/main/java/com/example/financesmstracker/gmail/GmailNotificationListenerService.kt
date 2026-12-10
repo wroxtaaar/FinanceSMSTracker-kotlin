@@ -79,6 +79,9 @@ class GmailNotificationListenerService : NotificationListenerService() {
         super.onListenerConnected()
         NotificationAccessHelper.setListenerConnected(applicationContext, true)
         Log.i(TAG, "Notification listener connected")
+        // This service is kept alive by the system, so it also watches the SMS store for bank messages.
+        com.example.financesmstracker.receiver.SmsInboxWatcher.start(applicationContext)
+        com.example.financesmstracker.receiver.SmsInboxWatcher.scan(applicationContext)
 
         // If the service was disconnected/killed while Gmail posted the
         // notification, onNotificationPosted may already have been missed.
@@ -106,6 +109,7 @@ class GmailNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        com.example.financesmstracker.receiver.SmsInboxWatcher.stop(applicationContext)
         NotificationAccessHelper.setListenerConnected(applicationContext, false)
         super.onDestroy()
     }

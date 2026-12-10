@@ -43,6 +43,7 @@ object SmsInboxCatchUp {
     }
 
     /** Returns how many messages were examined and how many new transactions they added. Call off the main thread. */
+    @Synchronized
     fun run(context: Context, full: Boolean = false): Result {
         if (!hasPermission(context)) return Result(0, 0)
         val before = runCatching { transactionCount(context) }.getOrDefault(0)

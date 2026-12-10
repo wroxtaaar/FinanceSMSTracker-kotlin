@@ -296,6 +296,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         resumeExpenseQueue()
         catchUpMissedSms()
+        com.example.financesmstracker.receiver.SmsInboxWatcher.start(this)
+        com.example.financesmstracker.receiver.SmsInboxWatcher.scheduleBackup(this)
         // Pull what the server already knows (Gmail alerts) so a spend the phone never got as SMS still shows up,
         // without tapping Sync Gmail. At most once a minute.
         val nowMs = System.currentTimeMillis()
