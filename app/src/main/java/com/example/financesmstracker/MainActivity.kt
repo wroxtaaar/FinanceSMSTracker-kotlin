@@ -133,7 +133,7 @@ class MainActivity : AppCompatActivity() {
                     this,
                     if (result.error != null) "SMS check failed: ${result.error}"
                     else "Read ${result.inboxRows} messages from the last 4 days; ${result.examined} from banks, " +
-                        "${result.added} new. See Logs for what happened to each.",
+                        "${result.added} new. Newest: ${result.newest ?: "none"}. See Logs for what happened to each.",
                     Toast.LENGTH_LONG
                 ).show()
             }

@@ -29,7 +29,10 @@ object SmsInboxCatchUp {
     fun hasPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
 
-    data class Result(val examined: Int, val added: Int, val inboxRows: Int = 0, val error: String? = null)
+    data class Result(
+        val examined: Int, val added: Int, val inboxRows: Int = 0, val error: String? = null,
+        val newest: String? = null
+    )
 
     private fun transactionCount(context: Context): Int {
         val helper = com.example.financesmstracker.data.FinanceDatabaseHelper(context)
@@ -53,17 +56,20 @@ object SmsInboxCatchUp {
         var seen = 0
         var inboxRows = 0
         var error: String? = null
+        var newest: String? = null
+        var newestAt = 0L
         try {
             context.contentResolver.query(
-                Uri.parse("content://sms/inbox"),
+                Uri.parse("content://sms"),
                 arrayOf("address", "body", "date"),
-                "date >= $from", null,
+                "date >= $from AND type != 2", null,
                 "date ASC"
             )?.use { cursor ->
                 while (cursor.moveToNext() && seen < MAX_MESSAGES) {
                     inboxRows++
                     val sender = cursor.getString(0) ?: continue
                     val body = cursor.getString(1) ?: continue
+                    if (cursor.getLong(2) >= newestAt) { newestAt = cursor.getLong(2); newest = sender + " " + java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.US).format(java.util.Date(newestAt)) }
                     if (SenderTrustManager.classifySender(sender) == SenderTrustStatus.UNTRUSTED) continue
                     seen++
                     SmsReceiver().process(context, sender, body, cursor.getLong(2))
@@ -79,6 +85,6 @@ object SmsInboxCatchUp {
             context.sendBroadcast(Intent(SmsReceiver.ACTION_TRANSACTION_DATA_CHANGED).setPackage(context.packageName))
         }
         val after = runCatching { transactionCount(context) }.getOrDefault(before)
-        return Result(seen, (after - before).coerceAtLeast(0), inboxRows, error)
+        return Result(seen, (after - before).coerceAtLeast(0), inboxRows, error, newest)
     }
 }
