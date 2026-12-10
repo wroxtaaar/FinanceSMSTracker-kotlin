@@ -113,10 +113,10 @@ object SmsHandlingLog {
         "Last Gmail scan ($stamp)\n\n$text"
     }.getOrNull()
 
-    @Synchronized
     /** Set by the inbox catch-up on its own thread: it re-reads old messages, so "already stored" is not news. */
     val quietDuplicates = ThreadLocal<Boolean>()
 
+    @Synchronized
     fun record(context: Context, sender: String, body: String, outcome: String) {
         if (quietDuplicates.get() == true && outcome.startsWith("Skipped: duplicate")) return
         runCatching {
