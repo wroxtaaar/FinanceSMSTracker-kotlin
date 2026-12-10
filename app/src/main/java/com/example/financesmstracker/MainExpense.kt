@@ -181,6 +181,9 @@ internal fun MainActivity.refreshExpenseTotalQuietly(force: Boolean = false) {
         runOnUiThread {
             endAction("expense-total")
             if (result.isSuccess) renderSplitwiseDifference()
+            // After an add or remove the server's Splitwise figure changes too (a row put in Personal leaves it),
+            // so read it again; otherwise the difference keeps showing the old figure until the next refresh.
+            if (force) loadOracleSummary()
         }
     }
 }
