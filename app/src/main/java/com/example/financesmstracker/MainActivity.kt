@@ -91,6 +91,7 @@ class MainActivity : AppCompatActivity() {
     internal var cardAccounts: List<OracleAccount> = emptyList()
 
     internal val oracleExecutor = Executors.newSingleThreadExecutor()
+    private val smsExecutor = Executors.newSingleThreadExecutor()
 
     internal val localHistoryPrefs by lazy {
         getSharedPreferences("local_history_state", Context.MODE_PRIVATE)
@@ -125,8 +126,9 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val app = applicationContext
-        oracleExecutor.execute {
-            val result = com.example.financesmstracker.receiver.SmsInboxCatchUp.run(app, full = report)
+        // Its own thread: the shared network thread can be busy for a long time, and a bank SMS should not wait.
+        smsExecutor.execute {
+            val result = com.example.financesmstracker.receiver.SmsInboxCatchUp.run(app, full = true)
             runOnUiThread {
                 if (result.examined > 0) loadTransactions()
                 if (report) Toast.makeText(

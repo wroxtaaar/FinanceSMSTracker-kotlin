@@ -53,6 +53,7 @@ object SmsInboxCatchUp {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val from = scanFrom(now, if (full) 0L else prefs.getLong(KEY_LAST_SCAN, 0L))
+        SmsHandlingLog.quietDuplicates.set(true)
         var seen = 0
         var inboxRows = 0
         var error: String? = null
@@ -81,6 +82,7 @@ object SmsInboxCatchUp {
             Log.e(TAG, "Inbox catch-up failed", e)
             error = e.javaClass.simpleName + ": " + (e.message ?: "")
         }
+        SmsHandlingLog.quietDuplicates.set(false)
         if (seen > 0) {
             context.sendBroadcast(Intent(SmsReceiver.ACTION_TRANSACTION_DATA_CHANGED).setPackage(context.packageName))
         }

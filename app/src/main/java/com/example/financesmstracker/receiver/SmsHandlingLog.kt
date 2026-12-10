@@ -114,7 +114,11 @@ object SmsHandlingLog {
     }.getOrNull()
 
     @Synchronized
+    /** Set by the inbox catch-up on its own thread: it re-reads old messages, so "already stored" is not news. */
+    val quietDuplicates = ThreadLocal<Boolean>()
+
     fun record(context: Context, sender: String, body: String, outcome: String) {
+        if (quietDuplicates.get() == true && outcome.startsWith("Skipped: duplicate")) return
         runCatching {
             val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val updated = appendCapped(
