@@ -14,12 +14,27 @@ object ExpenseMissingLogic {
             .map { it.first }
             .toSet()
     }
+
+    private const val TWO_DAYS_MS = 2L * 24 * 60 * 60 * 1000
+
+    /**
+     * A row that arrived after the server last answered cannot be in that answer, so until the next answer it
+     * gets the dot too (it is almost always headed for Expense). The next answer confirms or removes it.
+     * [rows] is (local id, server id, time of the transaction).
+     */
+    fun newSinceAnswer(
+        rows: List<Triple<Long, String, Long>>, answeredAt: Long, now: Long,
+        linked: Set<String>, pendingLocalIds: Set<Long>
+    ): Set<Long> = rows.filter { (localId, serverId, at) ->
+        at > answeredAt && now - at < TWO_DAYS_MS && serverId !in linked && localId !in pendingLocalIds
+    }.map { it.first }.toSet()
 }
 
 /** The server's last list of transactions still missing from Expense, kept so the dots show at once on opening. */
 object ExpenseMissingCache {
     private const val PREFS = "expense_missing"
     private const val KEY = "ids"
+    private const val KEY_AT = "answered_at"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -29,8 +44,12 @@ object ExpenseMissingCache {
 
     @Synchronized
     fun replace(context: Context, ids: Set<String>) {
-        prefs(context).edit().putStringSet(KEY, HashSet(ids)).apply()
+        prefs(context).edit().putStringSet(KEY, HashSet(ids)).putLong(KEY_AT, System.currentTimeMillis()).apply()
     }
+
+    /** When the server last answered, or 0 if it never has. */
+    @Synchronized
+    fun answeredAt(context: Context): Long = prefs(context).getLong(KEY_AT, 0L)
 
     /** These were just added or skipped: no dot, without waiting for the server's next list. */
     @Synchronized

@@ -22,4 +22,25 @@ class ExpenseMissingLogicTest {
         assertEquals(emptySet<Long>(), ExpenseMissingLogic.dotRows(rows, emptySet(), emptySet()))
         assertEquals(emptySet<Long>(), ExpenseMissingLogic.dotRows(emptyList(), setOf("sms:1"), emptySet()))
     }
+
+    @Test
+    fun aRowNewerThanTheServersLastAnswerGetsTheDotAtOnce() {
+        val now = 10_000_000L
+        val rows = listOf(Triple(1L, "sms:1", now - 5_000L), Triple(2L, "sms:2", now - 500_000L))
+        assertEquals(setOf(1L), ExpenseMissingLogic.newSinceAnswer(rows, now - 60_000L, now, emptySet(), emptySet()))
+    }
+
+    @Test
+    fun aNewRowAlreadyInExpenseOrBeingAddedGetsNoGuessedDot() {
+        val now = 10_000_000L
+        val rows = listOf(Triple(1L, "sms:1", now - 5_000L), Triple(2L, "sms:2", now - 5_000L))
+        assertEquals(emptySet<Long>(), ExpenseMissingLogic.newSinceAnswer(rows, 0L, now, setOf("sms:1"), setOf(2L)))
+    }
+
+    @Test
+    fun aRowOlderThanTwoDaysNeverGetsAGuessedDot() {
+        val now = 10L * 24 * 60 * 60 * 1000
+        val rows = listOf(Triple(1L, "sms:1", now - 3L * 24 * 60 * 60 * 1000))
+        assertEquals(emptySet<Long>(), ExpenseMissingLogic.newSinceAnswer(rows, 0L, now, emptySet(), emptySet()))
+    }
 }

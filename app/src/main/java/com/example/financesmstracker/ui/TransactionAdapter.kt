@@ -71,6 +71,8 @@ class TransactionAdapter(
      * [oracleIdResolver] gives a function from a row to the id the server knows it by (read once per refresh).
      */
     var oracleIdResolver: (() -> ((Transaction) -> String))? = null
+    /** (when the server last answered, ids known to be in Expense already); lets a brand-new row show its dot at once. */
+    var answerContext: (() -> Pair<Long, Set<String>>)? = null
     private var missingServerIds: Set<String> = emptySet()
     private var dotRows: Set<Long> = emptySet()
 
@@ -82,7 +84,18 @@ class TransactionAdapter(
 
     private fun recomputeDots() {
         val idOf = oracleIdResolver?.invoke() ?: return
-        dotRows = ExpenseMissingLogic.dotRows(transactions.map { it.id to idOf(it) }, missingServerIds, pendingStates.keys)
+        val fromServer = ExpenseMissingLogic.dotRows(
+            transactions.map { it.id to idOf(it) }, missingServerIds, pendingStates.keys
+        )
+        val (answeredAt, linked) = answerContext?.invoke() ?: (Long.MAX_VALUE to emptySet())
+        val fresh = ExpenseMissingLogic.newSinceAnswer(
+            transactions.filter {
+                it.amountPaise > 0 && it.transactionType != com.example.financesmstracker.parser.TransactionType.UNKNOWN &&
+                    it.accountType != com.example.financesmstracker.parser.AccountType.UNKNOWN
+            }.map { Triple(it.id, idOf(it), it.timestamp) },
+            answeredAt, System.currentTimeMillis(), linked, pendingStates.keys
+        )
+        dotRows = fromServer + fresh
     }
 
     /** Long-press selects rows (to send several to Expense as one expense); taps then toggle. */

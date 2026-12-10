@@ -140,6 +140,9 @@ internal fun MainActivity.setupExpenseDots() {
         val idOf: (Transaction) -> String = { tx -> FinanceSyncBridge.oracleVoidId(tx.id, tx.smsHash, scheme) }
         idOf
     }
+    adapter.answerContext = {
+        ExpenseMissingCache.answeredAt(this) to ExpenseLinkedCache.all(this)
+    }
     adapter.setMissing(ExpenseMissingCache.all(this))
 }
 

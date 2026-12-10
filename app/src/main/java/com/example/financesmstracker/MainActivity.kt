@@ -316,6 +316,7 @@ class MainActivity : AppCompatActivity() {
         loadOracleSummary()
         // Something may have just been added in the Expense app: look right away, then keep looking while open.
         refreshExpenseTotalQuietly(gapMs = 5_000L)
+        refreshExpenseMissing()
         totalPoll.removeCallbacks(totalPollTask)
         totalPoll.postDelayed(totalPollTask, 15_000L)
         AppUpdateChecker.onAvailableChanged = { refreshUpdateButton() }
