@@ -314,7 +314,10 @@ class MainActivity : AppCompatActivity() {
         loadTransactions()
         updateNotificationAccessStatus()
         loadOracleSummary()
-        refreshExpenseTotalQuietly() // at most every two minutes
+        // Something may have just been added in the Expense app: look right away, then keep looking while open.
+        refreshExpenseTotalQuietly(gapMs = 5_000L)
+        totalPoll.removeCallbacks(totalPollTask)
+        totalPoll.postDelayed(totalPollTask, 15_000L)
         AppUpdateChecker.onAvailableChanged = { refreshUpdateButton() }
         refreshUpdateButton()
         AppUpdateChecker.check(this)
@@ -332,9 +335,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val totalPoll = android.os.Handler(android.os.Looper.getMainLooper())
+    private val totalPollTask = object : Runnable {
+        override fun run() {
+            refreshExpenseTotalQuietly(gapMs = 10_000L)
+            totalPoll.postDelayed(this, 15_000L)
+        }
+    }
+
     override fun onPause() {
         super.onPause()
         updatePoll.removeCallbacks(updatePollTask)
+        totalPoll.removeCallbacks(totalPollTask)
     }
 
     private fun refreshUpdateButton() {

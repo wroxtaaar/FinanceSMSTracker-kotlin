@@ -169,9 +169,11 @@ internal fun MainActivity.refreshExpenseMissingSoon() {
  * and tapping never waits on the network. Reads the server's own copy (instant on its side), not the Expense app.
  * [force] skips the two-minute spacing: used right after an expense was added or removed.
  */
-internal fun MainActivity.refreshExpenseTotalQuietly(force: Boolean = false) {
+internal fun MainActivity.refreshExpenseTotalQuietly(
+    force: Boolean = false, gapMs: Long = 120_000L, reloadLedger: Boolean = force
+) {
     val age = System.currentTimeMillis() - FinanceSyncClient(this).expenseCheckedAtMillis()
-    if (!force && age in 0L until 120_000L) return
+    if (!force && age in 0L until gapMs) return
     // A forced refresh is never dropped: an earlier read may predate the expense that was just added.
     if (!force && !beginAction("expense-total")) return
     oracleExecutor.execute {
@@ -183,7 +185,7 @@ internal fun MainActivity.refreshExpenseTotalQuietly(force: Boolean = false) {
             if (result.isSuccess) renderSplitwiseDifference()
             // After an add or remove the server's Splitwise figure changes too (a row put in Personal leaves it),
             // so read it again; otherwise the difference keeps showing the old figure until the next refresh.
-            if (force) loadOracleSummary()
+            if (reloadLedger) loadOracleSummary()
         }
     }
 }
