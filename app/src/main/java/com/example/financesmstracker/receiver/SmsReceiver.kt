@@ -279,6 +279,9 @@ class SmsReceiver : BroadcastReceiver() {
                     dbHelper.close()
                 }
             }
+        } catch (e: android.database.sqlite.SQLiteConstraintException) {
+            // The same message was saved a moment ago (another route got there first): nothing to do.
+            SmsHandlingLog.record(context, lastSender, lastBody, "Skipped: duplicate (already stored)")
         } catch (e: Exception) {
             SmsHandlingLog.record(
                 context, lastSender, lastBody,

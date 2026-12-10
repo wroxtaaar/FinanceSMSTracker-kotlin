@@ -135,7 +135,7 @@ class GmailNotificationListenerService : NotificationListenerService() {
             return
         }
 
-        if (sbn.packageName == MessagesCardPaymentNotifications.PACKAGE) {
+        if (sbn.packageName in MessagesCardPaymentNotifications.PACKAGES) {
             notificationExecutor.execute {
                 runCatching { MessagesCardPaymentNotifications.handle(applicationContext, sbn) }
                     .onFailure { Log.e(TAG, "Messages card payment notification failed", it) }

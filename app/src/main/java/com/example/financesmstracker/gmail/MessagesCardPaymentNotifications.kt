@@ -21,13 +21,19 @@ import com.example.financesmstracker.util.HashUtil
 object MessagesCardPaymentNotifications {
     const val PACKAGE = "com.google.android.apps.messaging"
 
+    /**
+     * Every messaging app that can show a bank's RCS chat message. Samsung Messages keeps those in its own
+     * store (never in the SMS inbox), so its notification is the only place the app can see them.
+     */
+    val PACKAGES = setOf(PACKAGE, "com.samsung.android.messaging", "com.android.mms")
+
     fun handle(context: Context, sbn: StatusBarNotification) {
         if ((sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
         val content = NotificationContent.from(sbn.notification.extras)
         val title = content.title.orEmpty()
         if (looksLikePhoneNumber(title)) return
-        val body = (content.text ?: content.bigText).orEmpty().trim()
+        val body = (content.bigText ?: content.text).orEmpty().trim()
         if (body.isEmpty()) return
 
         com.example.financesmstracker.parser.CashbackSmsParser.parse(body)?.let { cashback ->
@@ -40,7 +46,16 @@ object MessagesCardPaymentNotifications {
             )
             return
         }
-        val parsed = CardBillPaymentSmsParser.parse(title, body) ?: return
+        val parsed = CardBillPaymentSmsParser.parse(title, body)
+        if (parsed == null) {
+            // A spend or debit sent as a chat message from a bank: same pipeline as an SMS, saved once by hash.
+            if (com.example.financesmstracker.parser.SenderTrustManager.classifySender(title) ==
+                com.example.financesmstracker.parser.SenderTrustStatus.TRUSTED
+            ) {
+                SmsReceiver().process(context, title, body, sbn.postTime)
+            }
+            return
+        }
 
         // Hash only the message text, like the SMS path, so the same confirmation
         // delivered both ways is one record.
