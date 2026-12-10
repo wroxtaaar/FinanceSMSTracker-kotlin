@@ -112,18 +112,35 @@ class MainActivity : AppCompatActivity() {
 
     private val readSmsLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) catchUpMissedSms()
+            if (granted) catchUpMissedSms(report = true)
         }
 
     /** Reads the SMS inbox for messages the live receiver missed; saving is idempotent, so this is cheap to repeat. */
-    private fun catchUpMissedSms() {
-        if (!com.example.financesmstracker.receiver.SmsInboxCatchUp.hasPermission(this)) return
+    private fun catchUpMissedSms(report: Boolean = false) {
+        if (!com.example.financesmstracker.receiver.SmsInboxCatchUp.hasPermission(this)) {
+            if (report) {
+                Toast.makeText(this, "Allow reading SMS so missed messages can be found", Toast.LENGTH_LONG).show()
+                readSmsLauncher.launch(Manifest.permission.READ_SMS)
+            }
+            return
+        }
         val app = applicationContext
         oracleExecutor.execute {
-            val seen = com.example.financesmstracker.receiver.SmsInboxCatchUp.run(app)
-            if (seen > 0) runOnUiThread { loadTransactions() }
+            val result = com.example.financesmstracker.receiver.SmsInboxCatchUp.run(app)
+            runOnUiThread {
+                if (result.examined > 0) loadTransactions()
+                if (report) Toast.makeText(
+                    this,
+                    "Checked ${result.examined} bank messages from the last 4 days: ${result.added} new. " +
+                        "See Logs for what happened to each.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
+
+    /** Settings: look through the SMS inbox right now and say what was found. */
+    internal fun checkSmsNow() = catchUpMissedSms(report = true)
 
     internal val requestPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->

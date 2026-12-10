@@ -321,6 +321,8 @@ internal fun MainActivity.showOracleSettingsDialog() {
         renderCardCarousel()
     }
 
+    val smsRow = linkRow("Check SMS inbox now  ›") { checkSmsNow() }
+
     val body = androidx.core.widget.NestedScrollView(this).apply {
         addView(LinearLayout(this@showOracleSettingsDialog).apply {
             orientation = LinearLayout.VERTICAL
@@ -340,6 +342,7 @@ internal fun MainActivity.showOracleSettingsDialog() {
                     AppTheme.showPicker(this@showOracleSettingsDialog)
                 })
                 addView(cardsRow)
+                addView(smsRow)
                 addView(linkRow("Check app update  ›") { AppUpdateChecker.checkNow(this@showOracleSettingsDialog) })
             })
         })

@@ -29,9 +29,23 @@ object SmsInboxCatchUp {
     fun hasPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
 
-    /** Returns how many messages were examined. Call off the main thread. */
-    fun run(context: Context): Int {
-        if (!hasPermission(context)) return 0
+    data class Result(val examined: Int, val added: Int)
+
+    private fun transactionCount(context: Context): Int {
+        val helper = com.example.financesmstracker.data.FinanceDatabaseHelper(context)
+        try {
+            helper.readableDatabase.rawQuery(
+                "SELECT COUNT(*) FROM " + com.example.financesmstracker.data.FinanceDatabaseHelper.TABLE_TRANSACTIONS, null
+            ).use { return if (it.moveToFirst()) it.getInt(0) else 0 }
+        } finally {
+            helper.close()
+        }
+    }
+
+    /** Returns how many messages were examined and how many new transactions they added. Call off the main thread. */
+    fun run(context: Context): Result {
+        if (!hasPermission(context)) return Result(0, 0)
+        val before = runCatching { transactionCount(context) }.getOrDefault(0)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val from = scanFrom(now, prefs.getLong(KEY_LAST_SCAN, 0L))
@@ -58,6 +72,7 @@ object SmsInboxCatchUp {
         if (seen > 0) {
             context.sendBroadcast(Intent(SmsReceiver.ACTION_TRANSACTION_DATA_CHANGED).setPackage(context.packageName))
         }
-        return seen
+        val after = runCatching { transactionCount(context) }.getOrDefault(before)
+        return Result(seen, (after - before).coerceAtLeast(0))
     }
 }
