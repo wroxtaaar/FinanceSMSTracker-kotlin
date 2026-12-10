@@ -131,8 +131,9 @@ class MainActivity : AppCompatActivity() {
                 if (result.examined > 0) loadTransactions()
                 if (report) Toast.makeText(
                     this,
-                    "Checked ${result.examined} bank messages from the last 4 days: ${result.added} new. " +
-                        "See Logs for what happened to each.",
+                    if (result.error != null) "SMS check failed: ${result.error}"
+                    else "Read ${result.inboxRows} messages from the last 4 days; ${result.examined} from banks, " +
+                        "${result.added} new. See Logs for what happened to each.",
                     Toast.LENGTH_LONG
                 ).show()
             }

@@ -29,7 +29,7 @@ object SmsInboxCatchUp {
     fun hasPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
 
-    data class Result(val examined: Int, val added: Int)
+    data class Result(val examined: Int, val added: Int, val inboxRows: Int = 0, val error: String? = null)
 
     private fun transactionCount(context: Context): Int {
         val helper = com.example.financesmstracker.data.FinanceDatabaseHelper(context)
@@ -50,14 +50,17 @@ object SmsInboxCatchUp {
         val now = System.currentTimeMillis()
         val from = scanFrom(now, prefs.getLong(KEY_LAST_SCAN, 0L))
         var seen = 0
+        var inboxRows = 0
+        var error: String? = null
         try {
             context.contentResolver.query(
                 Uri.parse("content://sms/inbox"),
                 arrayOf("address", "body", "date"),
-                "date >= ?", arrayOf(from.toString()),
+                "date >= $from", null,
                 "date ASC"
             )?.use { cursor ->
                 while (cursor.moveToNext() && seen < MAX_MESSAGES) {
+                    inboxRows++
                     val sender = cursor.getString(0) ?: continue
                     val body = cursor.getString(1) ?: continue
                     if (SenderTrustManager.classifySender(sender) == SenderTrustStatus.UNTRUSTED) continue
@@ -68,11 +71,12 @@ object SmsInboxCatchUp {
             prefs.edit().putLong(KEY_LAST_SCAN, now).apply()
         } catch (e: Exception) {
             Log.e(TAG, "Inbox catch-up failed", e)
+            error = e.javaClass.simpleName + ": " + (e.message ?: "")
         }
         if (seen > 0) {
             context.sendBroadcast(Intent(SmsReceiver.ACTION_TRANSACTION_DATA_CHANGED).setPackage(context.packageName))
         }
         val after = runCatching { transactionCount(context) }.getOrDefault(before)
-        return Result(seen, (after - before).coerceAtLeast(0))
+        return Result(seen, (after - before).coerceAtLeast(0), inboxRows, error)
     }
 }
