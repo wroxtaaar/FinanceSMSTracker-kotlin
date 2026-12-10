@@ -126,7 +126,7 @@ class MainActivity : AppCompatActivity() {
         }
         val app = applicationContext
         oracleExecutor.execute {
-            val result = com.example.financesmstracker.receiver.SmsInboxCatchUp.run(app)
+            val result = com.example.financesmstracker.receiver.SmsInboxCatchUp.run(app, full = report)
             runOnUiThread {
                 if (result.examined > 0) loadTransactions()
                 if (report) Toast.makeText(

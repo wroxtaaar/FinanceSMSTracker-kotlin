@@ -43,12 +43,12 @@ object SmsInboxCatchUp {
     }
 
     /** Returns how many messages were examined and how many new transactions they added. Call off the main thread. */
-    fun run(context: Context): Result {
+    fun run(context: Context, full: Boolean = false): Result {
         if (!hasPermission(context)) return Result(0, 0)
         val before = runCatching { transactionCount(context) }.getOrDefault(0)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        val from = scanFrom(now, prefs.getLong(KEY_LAST_SCAN, 0L))
+        val from = scanFrom(now, if (full) 0L else prefs.getLong(KEY_LAST_SCAN, 0L))
         var seen = 0
         var inboxRows = 0
         var error: String? = null
@@ -68,7 +68,8 @@ object SmsInboxCatchUp {
                     SmsReceiver().process(context, sender, body, cursor.getLong(2))
                 }
             }
-            prefs.edit().putLong(KEY_LAST_SCAN, now).apply()
+            // Only remember the scan when it actually saw messages, so an empty read can't shrink the next window.
+            if (inboxRows > 0) prefs.edit().putLong(KEY_LAST_SCAN, now).apply()
         } catch (e: Exception) {
             Log.e(TAG, "Inbox catch-up failed", e)
             error = e.javaClass.simpleName + ": " + (e.message ?: "")
