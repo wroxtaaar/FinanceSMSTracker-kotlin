@@ -46,6 +46,19 @@ class TransactionRepository(private val dbHelper: FinanceDatabaseHelper, private
 
         val db = dbHelper.writableDatabase
 
+        // A message that is already stored is a duplicate, full stop. Without this the look-alike merges below could
+        // rewrite a *different* row with this message's time, merchant and hash (re-reading the inbox does exactly
+        // that for every old message), which is how a row could end up with the wrong time or name.
+        if (transaction.smsHash.isNotBlank()) {
+            db.query(
+                FinanceDatabaseHelper.TABLE_TRANSACTIONS,
+                arrayOf(FinanceDatabaseHelper.COLUMN_ID),
+                FinanceDatabaseHelper.COLUMN_SMS_HASH + " = ?",
+                arrayOf(transaction.smsHash),
+                null, null, null, "1"
+            ).use { if (it.moveToFirst()) return -1L }
+        }
+
         // Some Gmail notifications expose only the account last-four and omit
         // the issuer name. If that last-four uniquely belongs to one active
         // bank account in the local ledger, enrich the provisional notification
@@ -98,7 +111,8 @@ class TransactionRepository(private val dbHelper: FinanceDatabaseHelper, private
                     FinanceDatabaseHelper.COLUMN_SMS_HASH,
                     FinanceDatabaseHelper.COLUMN_TRANSACTION_TYPE,
                     FinanceDatabaseHelper.COLUMN_PAYMENT_METHOD,
-                    FinanceDatabaseHelper.COLUMN_ACCOUNT_TYPE
+                    FinanceDatabaseHelper.COLUMN_ACCOUNT_TYPE,
+                    FinanceDatabaseHelper.COLUMN_MERCHANT_NAME
                 ),
                 "(" +
                     FinanceDatabaseHelper.COLUMN_SMS_HASH + " LIKE ? OR " +
@@ -119,7 +133,8 @@ class TransactionRepository(private val dbHelper: FinanceDatabaseHelper, private
                 ),
                 null,
                 null,
-                FinanceDatabaseHelper.COLUMN_TIMESTAMP + " DESC",
+                // The nearest in time first, so two look-alike spends never swap places.
+                "ABS(" + FinanceDatabaseHelper.COLUMN_TIMESTAMP + " - " + transaction.timestamp + ") ASC",
                 "20"
             )
 
@@ -156,7 +171,12 @@ class TransactionRepository(private val dbHelper: FinanceDatabaseHelper, private
                                     notificationAccountType.equals(transaction.accountType.name, ignoreCase = true)
                             )
 
-                    if (bankCompatible && last4Compatible && referenceCompatible && directionCompatible) {
+                    // Two different named merchants are two different spends, even for the same amount.
+                    val merchantCompatible = TransactionDuplicateRules.merchantsCompatible(
+                        it.getString(8), transaction.merchantName
+                    )
+
+                    if (bankCompatible && last4Compatible && referenceCompatible && directionCompatible && merchantCompatible) {
                         val notificationId = it.getLong(0)
 
                         // SMS is authoritative over a provisional Gmail/Oracle row.
