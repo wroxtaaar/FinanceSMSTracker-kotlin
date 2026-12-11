@@ -116,13 +116,21 @@ object SmsHandlingLog {
     /** Set by the inbox catch-up on its own thread: it re-reads old messages, so "already stored" is not news. */
     val quietDuplicates = ThreadLocal<Boolean>()
 
+    /** True when this message already has a line in the log (same sender, same opening text). */
+    fun alreadyLogged(existing: List<Entry>, sender: String, snippet: String): Boolean =
+        existing.any { it.sender == sender && it.snippet == snippet }
+
     @Synchronized
     fun record(context: Context, sender: String, body: String, outcome: String) {
         if (quietDuplicates.get() == true && outcome.startsWith("Skipped: duplicate")) return
         runCatching {
             val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val existing = readFrom(prefs.getString(KEY, null))
+            // The inbox catch-up re-reads old messages. A message it has already told us about must not be logged
+            // again, or the same ignored messages push the real entries out of the capped list.
+            if (quietDuplicates.get() == true && alreadyLogged(existing, sender, snippetOf(body))) return
             val updated = appendCapped(
-                readFrom(prefs.getString(KEY, null)),
+                existing,
                 Entry(System.currentTimeMillis(), sender, snippetOf(body), outcome)
             )
             val array = JSONArray()

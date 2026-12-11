@@ -66,4 +66,12 @@ class SmsHandlingLogTest {
         assertEquals(SmsHandlingLog.MAX_ENTRIES, SmsHandlingLog.fromSource(list, SmsHandlingLog.Source.SMS).size)
         assertEquals(SmsHandlingLog.MAX_ENTRIES + 1, SmsHandlingLog.fromSource(list, SmsHandlingLog.Source.ALL).size)
     }
+
+    @Test
+    fun aMessageAlreadyInTheLogIsRecognisedByItsSenderAndText() {
+        val list = listOf(SmsHandlingLog.Entry(1L, "AD-AXISBK-S", "INR 50 spent", "Saved as DEBIT"))
+        org.junit.Assert.assertTrue(SmsHandlingLog.alreadyLogged(list, "AD-AXISBK-S", "INR 50 spent"))
+        org.junit.Assert.assertFalse(SmsHandlingLog.alreadyLogged(list, "AD-AXISBK-S", "INR 60 spent"))
+        org.junit.Assert.assertFalse(SmsHandlingLog.alreadyLogged(list, "JD-HDFCBK-S", "INR 50 spent"))
+    }
 }
