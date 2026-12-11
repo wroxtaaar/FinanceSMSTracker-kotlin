@@ -53,7 +53,6 @@ import com.example.financesmstracker.integration.EmiNote
 import com.example.financesmstracker.integration.EmiReservation
 import com.example.financesmstracker.integration.OracleLedgerSummary
 import com.example.financesmstracker.integration.OracleAccount
-import java.util.concurrent.Executors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -90,8 +89,8 @@ class MainActivity : AppCompatActivity() {
     /** Credit cards from Oracle, for the limit / due-date tiles on the home screen. */
     internal var cardAccounts: List<OracleAccount> = emptyList()
 
-    internal val oracleExecutor = Executors.newSingleThreadExecutor()
-    private val smsExecutor = Executors.newSingleThreadExecutor()
+    internal val oracleExecutor get() = AppExecutors.oracle
+    private val smsExecutor get() = AppExecutors.sms
 
     internal val localHistoryPrefs by lazy {
         getSharedPreferences("local_history_state", Context.MODE_PRIVATE)
