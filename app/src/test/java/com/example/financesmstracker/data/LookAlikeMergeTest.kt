@@ -113,4 +113,25 @@ class LookAlikeMergeTest {
         assertEquals(mine, merged)
         assertNotEquals(0L, merged)
     }
+
+    @Test
+    fun theHistoryRepairPutsARowBackAtTheServersTimeOnlyForTheSameSpend() {
+        val scheme = com.example.financesmstracker.integration.OracleIds.Scheme("p", 0L, 0L)
+        val wrongTime = base
+        val rightTime = base + 10 * hour
+        val id = repository.insertTransaction(cardSpend("Dr dilshad", wrongTime, "sms dr"))
+        val other = repository.insertTransaction(cardSpend("Mr ISRAR", base + 20 * hour, "sms mr"))
+
+        val remote = listOf(
+            gmailCopy(scheme.transactionId(id), "Dr dilshad", rightTime),
+            // Same id slot would be wrong merchant: must be left alone.
+            gmailCopy(scheme.transactionId(other), "SOMEONE ELSE", base + 30 * hour)
+        )
+
+        assertEquals(1, repository.repairWrongTimesFromOracle(remote, scheme))
+        assertEquals(rightTime, repository.getTransactionById(id)?.timestamp)
+        assertEquals(base + 20 * hour, repository.getTransactionById(other)?.timestamp)
+        // Running it again changes nothing.
+        assertEquals(0, repository.repairWrongTimesFromOracle(remote, scheme))
+    }
 }
