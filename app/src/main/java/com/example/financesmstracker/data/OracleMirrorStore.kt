@@ -14,12 +14,6 @@ internal class OracleMirrorStore(
 ) {
 
     /**
-     * Upserts a transaction received from the durable Oracle Gmail ledger into
-     * the phone's local transaction list. The remote Gmail id is stored in the
-     * existing unique sms_hash column with an explicit prefix, so this works
-     * without a destructive database migration and remains idempotent.
-     */
-    /**
      * Bring back server history that the phone no longer has (for example
      * after a reinstall). Rows already on the phone are never touched:
      * a server row is skipped when a local row already maps to its id, when
@@ -107,6 +101,11 @@ internal class OracleMirrorStore(
         return fixed
     }
 
+    /**
+     * Upserts a transaction received from the durable Oracle Gmail ledger into the phone's list. The remote Gmail
+     * id is stored in the unique sms_hash column with an explicit prefix, so this needs no destructive migration
+     * and stays idempotent.
+     */
     fun upsertOracleGmailTransaction(transaction: OracleTransaction): Long =
         GmailRowUpsert(dbHelper.writableDatabase, context, transaction).run()
 }
@@ -275,15 +274,7 @@ private class GmailRowUpsert(
         if (remoteBank != null && localBank != null && remoteBank == localBank) score += 25
         if (remoteLast4 != null && localLast4 != null && remoteLast4 == localLast4) score += 30
 
-        val remoteMerchant = normalized(transaction.merchantOrPayee)
-        val localMerchant = normalized(candidate.merchant)
-        if (remoteMerchant != null && localMerchant != null &&
-            (remoteMerchant == localMerchant ||
-                remoteMerchant.contains(localMerchant) ||
-                localMerchant.contains(remoteMerchant))
-        ) {
-            score += 25
-        }
+        if (TransactionDuplicateRules.merchantsAgree(candidate.merchant, transaction.merchantOrPayee)) score += 25
 
         if (transaction.accountType.equals(candidate.accountType, ignoreCase = true)) score += 8
         if (transaction.paymentMethod.equals(candidate.paymentMethod, ignoreCase = true)) score += 5

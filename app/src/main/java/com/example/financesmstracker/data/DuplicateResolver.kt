@@ -11,18 +11,6 @@ internal class DuplicateResolver(
     private val queries: TransactionQueries
 ) {
 
-    private fun normalizedMerchant(value: String?): String? =
-        value?.trim()
-            ?.takeIf { it.isNotEmpty() && !it.equals("null", true) && !it.equals("none", true) && it != "-" }
-            ?.uppercase()
-
-    private fun merchantsCompatible(first: String?, second: String?): Boolean {
-        val a = normalizedMerchant(first)
-        val b = normalizedMerchant(second)
-        if (a == null || b == null) return true
-        return a == b || a.contains(b) || b.contains(a)
-    }
-
     private fun transactionsAreSafeDuplicates(first: Transaction, second: Transaction): Boolean =
         TransactionDuplicateRules.safeDuplicates(first, second)
 

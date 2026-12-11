@@ -16,11 +16,6 @@ import com.example.financesmstracker.integration.SyncSettings
 import com.example.financesmstracker.receiver.SmsHandlingLog
 
 /**
- * Account names from the server may carry the last four digits ("... 1175")
- * and inconsistent bank casing. The last four are shown separately, so strip
- * them here and keep well-known bank acronyms in capitals.
- */
-/**
  * Pull back transactions the server holds that this phone lacks (after a
  * reinstall, say). Respects Clear Local History and never re-sends anything.
  */

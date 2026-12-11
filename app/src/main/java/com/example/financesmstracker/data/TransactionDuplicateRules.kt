@@ -87,6 +87,11 @@ object TransactionDuplicateRules {
             ?.takeIf { it.isNotEmpty() && !it.equals("null", true) && !it.equals("none", true) && it != "-" }
             ?.uppercase()
 
+    /** Both rows name a merchant and the names match: positive evidence, not just "no contradiction". */
+    fun merchantsAgree(first: String?, second: String?): Boolean =
+        normalizedMerchant(first) != null && normalizedMerchant(second) != null &&
+            merchantsCompatible(first, second)
+
     fun merchantsCompatible(first: String?, second: String?): Boolean {
         val a = normalizedMerchant(first)
         val b = normalizedMerchant(second)
