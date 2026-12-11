@@ -169,6 +169,7 @@ object GmailNotificationParser {
             .trim()
 
         if (haystack.isBlank()) return null
+        if (com.example.financesmstracker.parser.SenderTrustManager.isLoanAccountCredit(haystack)) return null
         parseFieldLayoutCardAlert(title, haystack)?.let { return it }
         if (campaignRegex.containsMatchIn(haystack) && !completedSpendRegex.containsMatchIn(haystack)) return null
 

@@ -296,4 +296,24 @@ class GmailNotificationParserTest {
         )
         assertNull(result)
     }
+
+    @Test
+    fun ignoresPaymentCreditedToLoanAccount() {
+        val result = GmailNotificationParser.parse(
+            "Axis Bank Alerts",
+            "Payment credited to your Loan account no. XX8590 INR 11100.00 on 11-12-26",
+            null,
+            null
+        )
+        assertNull(result)
+    }
+
+    @Test
+    fun loanAccountCreditIsNotATransactionSms() {
+        assertTrue(
+            com.example.financesmstracker.parser.SenderTrustManager.isNonTransactionalFinancialMessage(
+                "INR 11100.00 credited to your Loan A/c XX8590 on 11-12-26"
+            )
+        )
+    }
 }

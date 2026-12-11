@@ -620,6 +620,9 @@ def parse_bank_email(message):
 
     if _marketing_sender(sender) or _hard_reject_email(subject, text):
         return None
+    # The loan account's own side of an EMI payment is not a transaction of ours: the debit already is.
+    if re.search(r"(?i)credited\s+to\s+(?:your\s+)?loan\s+(?:a/?c|account)", combined):
+        return None
 
     amount, txn_currency = _transaction_amount(combined)
     if _is_field_layout_card_alert(subject, text):

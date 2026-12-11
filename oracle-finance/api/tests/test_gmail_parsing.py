@@ -767,3 +767,12 @@ def test_axis_field_layout_alert_amount_without_inr_prefix_or_split_cells():
     assert parsed is not None
     assert parsed[0].amountMinor == 8744000
     assert parsed[0].accountLast4 == "1175"
+
+
+def test_payment_credited_to_a_loan_account_is_not_a_transaction():
+    message = _message(
+        "loan-credit-1",
+        "Dear Customer, INR 11100.00 was credited to your Loan account no. XX8590 on 11-12-2026.",
+        subject="Payment credited to your Loan account",
+    )
+    assert parse_bank_email(message) is None

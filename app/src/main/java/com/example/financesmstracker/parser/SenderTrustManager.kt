@@ -114,8 +114,15 @@ object SenderTrustManager {
      * This runs before bank-specific parsers so a trusted sender cannot accidentally turn a
      * promotional message into a ledger transaction.
      */
+    /** The loan account's own side of an EMI payment ("Payment credited to your Loan account"): never a transaction. */
+    private val LOAN_ACCOUNT_CREDIT = Regex("""(?i)credited\s+to\s+(?:your\s+)?loan\s+(?:a/?c|account)""")
+
+    fun isLoanAccountCredit(text: String?): Boolean =
+        text != null && LOAN_ACCOUNT_CREDIT.containsMatchIn(text)
+
     fun isNonTransactionalFinancialMessage(messageBody: String): Boolean {
         if (messageBody.isBlank()) return true
+        if (isLoanAccountCredit(messageBody)) return true
 
         if (REJECT_OTP.containsMatchIn(messageBody) ||
             REJECT_PROMO.containsMatchIn(messageBody) ||
