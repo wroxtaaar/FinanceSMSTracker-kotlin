@@ -18,6 +18,32 @@ import com.google.android.material.color.MaterialColors
 internal fun MainActivity.showRemainingLimit(): Boolean =
     getSharedPreferences("card_display", Context.MODE_PRIVATE).getBoolean("show_remaining", true)
 
+/**
+ * A card tile can override the Settings choice for itself: long press it and pick remaining limit, outstanding, or
+ * "follow Settings". The override is stored per card group (a shared limit is one group).
+ */
+private fun MainActivity.cardDisplayPrefs() = getSharedPreferences("card_display_overrides", Context.MODE_PRIVATE)
+
+private fun MainActivity.showRemainingFor(groupKey: String): Boolean =
+    HomeFormat.showRemaining(cardDisplayPrefs().getString(groupKey, null), showRemainingLimit())
+
+private fun MainActivity.chooseCardDisplay(groupKey: String, title: String) {
+    val choices = arrayOf("Remaining limit", "Outstanding balance", "Follow Settings (all cards)")
+    val values = arrayOf(HomeFormat.DISPLAY_REMAINING, HomeFormat.DISPLAY_OUTSTANDING, null)
+    val current = values.indexOf(cardDisplayPrefs().getString(groupKey, null)).coerceAtLeast(0)
+    com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        .setTitle("Show on $title")
+        .setSingleChoiceItems(choices, current) { dialog, which ->
+            cardDisplayPrefs().edit().apply {
+                values[which]?.let { putString(groupKey, it) } ?: remove(groupKey)
+            }.apply()
+            dialog.dismiss()
+            renderCardCarousel()
+        }
+        .setNegativeButton("Cancel", null)
+        .show()
+}
+
 internal fun MainActivity.cardMeta() = CardMeta(getSharedPreferences("card_meta", Context.MODE_PRIVATE))
 
 /**
@@ -51,6 +77,8 @@ internal fun MainActivity.renderCardCarousel() {
 private fun MainActivity.homeCardTile(group: List<OracleAccount>, meta: CardMeta, now: Long): View {
     val first = group.first()
     val shared = group.size > 1
+    val groupKey = meta.groupOf(first.id) ?: first.id
+    val showRemaining = showRemainingFor(groupKey)
     val limit = meta.limitMinor(first.id)
     val outstanding = group.sumOf { it.balanceMinor.coerceAtLeast(0L) }
     val available = meta.availableMinor(first.id, group.sumOf { it.balanceMinor })
@@ -61,13 +89,13 @@ private fun MainActivity.homeCardTile(group: List<OracleAccount>, meta: CardMeta
         val used = (limit - available).coerceAtLeast(0L)
         usedPercent = HomeFormat.utilisationPercent(used, limit)
         usage = HomeFormat.limitLine(
-            formatMinor(used), formatMinor(limit), usedPercent, formatMinor(available.coerceAtLeast(0L)), showRemainingLimit()
+            formatMinor(used), formatMinor(limit), usedPercent, formatMinor(available.coerceAtLeast(0L)), showRemaining
         )
     } else if (limit > 0) {
         usedPercent = HomeFormat.utilisationPercent(outstanding, limit)
         usage = HomeFormat.limitLine(
             formatMinor(outstanding), formatMinor(limit), usedPercent, formatMinor((limit - outstanding).coerceAtLeast(0L)),
-            showRemainingLimit()
+            showRemaining
         )
     } else {
         usedPercent = 0
@@ -103,6 +131,7 @@ private fun MainActivity.homeCardTile(group: List<OracleAccount>, meta: CardMeta
     val built = tile {
         isClickable = true
         setOnClickListener { loadOracleAccountsForManualEdit("CREDIT_CARD") }
+        setOnLongClickListener { chooseCardDisplay(groupKey, title); true }
 
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL

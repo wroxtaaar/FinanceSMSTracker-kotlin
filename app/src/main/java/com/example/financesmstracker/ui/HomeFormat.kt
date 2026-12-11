@@ -164,11 +164,6 @@ object HomeFormat {
     }
 
     /**
-     * What a card's limit looks like on the screen, in two lines: what is used of the total, with its share, and
-     * what is left. "₹46,136.35 of ₹2,06,000.00 (21%)" then "₹1,61,863.65 left". [shared] marks one limit used
-     * by several cards.
-     */
-    /**
      * The card figure as one line, whichever the person chose in Settings. The percentage is always how much of
      * the limit is used: "₹10,331.95 left of ₹2,45,000.00 (95%)" or "₹2,34,668.05 outstanding of ₹2,45,000.00 (95%)".
      */
@@ -179,6 +174,21 @@ object HomeFormat {
         (if (showRemaining) "$leftText left" else "$usedText outstanding") +
             " of $limitText" + (if (shared) " shared" else "") + " ($usedPercent%)"
 
+    const val DISPLAY_REMAINING = "remaining"
+    const val DISPLAY_OUTSTANDING = "outstanding"
+
+    /** One card's choice ([DISPLAY_REMAINING], [DISPLAY_OUTSTANDING] or null to follow Settings) over the Settings default. */
+    fun showRemaining(override: String?, settingsDefault: Boolean): Boolean = when (override) {
+        DISPLAY_REMAINING -> true
+        DISPLAY_OUTSTANDING -> false
+        else -> settingsDefault
+    }
+
+    /**
+     * What a card's limit looks like on the screen, in two lines: what is used of the total, with its share, and
+     * what is left. "₹46,136.35 of ₹2,06,000.00 (21%)" then "₹1,61,863.65 left". [shared] marks one limit used
+     * by several cards.
+     */
     fun limitLines(usedText: String, limitText: String, usedPercent: Int, leftText: String, shared: Boolean = false): String =
         "$usedText of $limitText" + (if (shared) " shared" else "") + " ($usedPercent%)\n$leftText left"
 

@@ -118,4 +118,13 @@ class HomeFormatTest {
         )
         assertNull(HomeFormat.differenceLine(5_000L, 5_000L, money))
     }
+
+    @Test
+    fun aCardsOwnChoiceBeatsTheSettingsDefault() {
+        assertEquals(true, HomeFormat.showRemaining(HomeFormat.DISPLAY_REMAINING, false))
+        assertEquals(false, HomeFormat.showRemaining(HomeFormat.DISPLAY_OUTSTANDING, true))
+        assertEquals(true, HomeFormat.showRemaining(null, true))
+        assertEquals(false, HomeFormat.showRemaining(null, false))
+        assertEquals(true, HomeFormat.showRemaining("garbage", true))
+    }
 }
