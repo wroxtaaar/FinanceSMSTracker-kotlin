@@ -294,91 +294,9 @@ class GmailNotificationListenerService : NotificationListenerService() {
         text: String?,
         bigText: String?,
         subText: String?
-    ) {
-        val parsed = CardBillPaymentNotificationParser.parse(title, text, bigText, subText) ?: return
-        val content = listOfNotNull(title, text, bigText, subText).joinToString("\n")
-        val contentHash = HashUtil.sha256(content)
-        // Notification identity is based on the Android notification instance,
-        // not only its text. This prevents an uncleared active notification from
-        // being ingested again after listener reconnect, while postTime still
-        // allows a genuinely new notification that reuses the same notification
-        // key to be treated as a new event.
-        val notificationIdentity = notificationIdentity(
-            sbn.packageName,
-            sbn.key,
-            sbn.postTime
-        )
-        val sourceKey = "app-notification:card-bill:" + notificationIdentity
-
-        val dbHelper = FinanceDatabaseHelper(applicationContext)
-        val repository = TransactionRepository(dbHelper, applicationContext)
-
-        try {
-            val evidence = SourceEvidence(
-                sourceType = SourceType.APP_NOTIFICATION,
-                sourceKey = sourceKey,
-                receivedAt = sbn.postTime,
-                amountPaise = parsed.amountPaise,
-                currency = "INR",
-                direction = "CREDIT",
-                bankProvider = parsed.cardBank,
-                accountLastFour = parsed.cardLastFour,
-                reference = null,
-                contentHash = contentHash,
-                confidence = parsed.confidence,
-                status = EvidenceStatus.UNMATCHED
-            )
-
-            val evidenceId = repository.insertSourceEvidence(evidence)
-            if (evidenceId == -1L) {
-                Log.d(TAG, "Duplicate CRED card bill evidence skipped")
-                dismissProcessedNotification(sbn)
-                return
-            }
-
-            // HDFC/SMS records the bank debit. This record is the destination
-            // side of the payment: a CREDIT against the paid card reduces its
-            // outstanding balance without reducing bank cash a second time.
-            val transaction = Transaction(
-                amountPaise = parsed.amountPaise,
-                currency = "INR",
-                transactionType = TransactionType.CREDIT,
-                paymentMethod = com.example.financesmstracker.parser.PaymentMethod.UPI,
-                accountType = com.example.financesmstracker.parser.AccountType.CREDIT_CARD,
-                bank = parsed.cardBank,
-                merchantName = parsed.merchantName,
-                payeeId = null,
-                accountLastFour = parsed.cardLastFour,
-                refNumber = null,
-                timestamp = sbn.postTime,
-                smsHash = "notification:card-bill:" + contentHash,
-                category = "TRANSFER",
-                parserConfidence = parsed.confidence
-            )
-
-            val rowId = repository.insertTransaction(transaction)
-            if (rowId == -1L) {
-                Log.d(TAG, "CRED card bill transaction already exists")
-                return
-            }
-
-            repository.resolveEvidenceToTransaction(evidenceId, rowId)?.let {
-                FinanceSyncBridge.enqueueEvidence(applicationContext, it)
-            }
-
-            repository.getTransactionById(rowId)?.let { canonical ->
-                FinanceSyncBridge.enqueueCanonical(applicationContext, canonical)
-            }
-
-            Log.i(
-                TAG,
-                "Card bill payment applied: card=${parsed.cardBank}-${parsed.cardLastFour}, amount=${parsed.amountPaise}"
-            )
-            dismissProcessedNotification(sbn)
-        } finally {
-            dbHelper.close()
-        }
-    }
+    ) = CardBillNotificationHandler.handle(
+        applicationContext, sbn, title, text, bigText, subText
+    ) { dismissProcessedNotification(sbn) }
 
     private fun processNotificationSafely(sbn: StatusBarNotification) {
         if (sbn.packageName == CRED_PACKAGE) {
