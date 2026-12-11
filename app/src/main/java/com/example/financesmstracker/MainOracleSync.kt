@@ -35,12 +35,14 @@ internal fun MainActivity.restoreHistoryFromServer() {
                 val clearedIds = localHistoryPrefs.getStringSet(
                     MainActivity.KEY_LOCAL_HISTORY_CLEARED_ORACLE_IDS, emptySet()
                 ) ?: emptySet()
+                val scheme = OracleIds.scheme(this@restoreHistoryFromServer)
+                val corrected = repository.repairWrongTimesFromOracle(remote, scheme)
                 val restored = repository.restoreMissingFromOracle(
-                    remote, OracleIds.scheme(this@restoreHistoryFromServer)
+                    remote, scheme
                 ) { tx -> tx.id in clearedIds || (clearedAt > 0L && tx.timestamp <= clearedAt) }
                 Toast.makeText(
                     this@restoreHistoryFromServer,
-                    "Server has ${remote.size} transactions; restored $restored missing",
+                    "Server has ${remote.size} transactions; corrected $corrected times, restored $restored missing",
                     Toast.LENGTH_LONG
                 ).show()
                 syncOracleGmailTransactions()
@@ -61,6 +63,42 @@ internal fun MainActivity.restoreHistoryFromServer() {
         }
     }
 }
+
+/**
+ * Runs once after the update that fixed look-alike merges: puts rows back at
+ * the times the server holds and restores spends the old merge swallowed.
+ * The flag is set only after the server answered, so a failed try repeats.
+ */
+internal fun MainActivity.repairHistoryOnce() {
+    if (localHistoryPrefs.getBoolean(KEY_REPAIR_V1, false)) return
+    oracleExecutor.execute {
+        val remote = FinanceSyncClient(this@repairHistoryOnce).fetchAllOracleTransactions().getOrNull()
+            ?: return@execute
+        val clearedAt = localHistoryPrefs.getLong(MainActivity.KEY_LOCAL_HISTORY_CLEARED_AT, 0L)
+        val clearedIds = localHistoryPrefs.getStringSet(
+            MainActivity.KEY_LOCAL_HISTORY_CLEARED_ORACLE_IDS, emptySet()
+        ) ?: emptySet()
+        val scheme = OracleIds.scheme(this@repairHistoryOnce)
+        val corrected = repository.repairWrongTimesFromOracle(remote, scheme)
+        val restored = repository.restoreMissingFromOracle(remote, scheme) { tx ->
+            tx.id in clearedIds || (clearedAt > 0L && tx.timestamp <= clearedAt)
+        }
+        localHistoryPrefs.edit().putBoolean(KEY_REPAIR_V1, true).apply()
+        runOnUiThread {
+            if (corrected + restored > 0) {
+                Toast.makeText(
+                    this@repairHistoryOnce,
+                    "Repaired history: $corrected times corrected, $restored missing rows restored",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            loadOracleSummary()
+            loadTransactions()
+        }
+    }
+}
+
+private const val KEY_REPAIR_V1 = "repair_wrong_times_v1"
 
 internal fun MainActivity.showSmsHandlingLog() {
     val allEntries = SmsHandlingLog.read(this)

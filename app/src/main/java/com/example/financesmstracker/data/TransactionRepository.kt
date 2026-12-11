@@ -432,6 +432,12 @@ class TransactionRepository(private val dbHelper: FinanceDatabaseHelper, private
     ): Int =
         oracleMirror.restoreMissingFromOracle(remote, scheme, isCleared)
 
+    fun repairWrongTimesFromOracle(
+        remote: List<OracleTransaction>,
+        scheme: com.example.financesmstracker.integration.OracleIds.Scheme
+    ): Int =
+        oracleMirror.repairWrongTimesFromOracle(remote, scheme)
+
     fun upsertOracleGmailTransaction(transaction: OracleTransaction): Long =
         oracleMirror.upsertOracleGmailTransaction(transaction)
 

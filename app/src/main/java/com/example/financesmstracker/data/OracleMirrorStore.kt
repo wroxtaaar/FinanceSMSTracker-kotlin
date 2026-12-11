@@ -77,6 +77,36 @@ internal class OracleMirrorStore(
         return restored
     }
 
+    /**
+     * One-time repair for rows that an older look-alike merge gave another
+     * row's time. A local row is corrected only when the server holds the very
+     * same row (same id, amount, direction, compatible merchant) at a time
+     * more than ten minutes away; then the server's time wins. Nothing is
+     * sent back to the server.
+     */
+    fun repairWrongTimesFromOracle(
+        remote: List<OracleTransaction>,
+        scheme: com.example.financesmstracker.integration.OracleIds.Scheme
+    ): Int {
+        val db = dbHelper.writableDatabase
+        val byId = remote.associateBy { it.id }
+        var fixed = 0
+        queries.getAllTransactions().forEach { l ->
+            if (l.smsHash.startsWith("oracle:gmail:")) return@forEach
+            val r = byId[scheme.transactionId(l.id)] ?: return@forEach
+            if (r.amountMinor != l.amountPaise) return@forEach
+            if (!l.transactionType.name.equals(r.transactionType, ignoreCase = true)) return@forEach
+            if (!TransactionDuplicateRules.merchantsCompatible(l.merchantName, r.merchantOrPayee)) return@forEach
+            if (kotlin.math.abs(l.timestamp - r.timestamp) <= 600_000L) return@forEach
+            val values = ContentValues().apply { put(FinanceDatabaseHelper.COLUMN_TIMESTAMP, r.timestamp) }
+            fixed += db.update(
+                FinanceDatabaseHelper.TABLE_TRANSACTIONS, values,
+                "${FinanceDatabaseHelper.COLUMN_ID} = ?", arrayOf(l.id.toString())
+            )
+        }
+        return fixed
+    }
+
     fun upsertOracleGmailTransaction(transaction: OracleTransaction): Long =
         GmailRowUpsert(dbHelper.writableDatabase, context, transaction).run()
 }

@@ -297,6 +297,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         resumeExpenseQueue()
+        repairHistoryOnce()
         catchUpMissedSms()
         com.example.financesmstracker.receiver.SmsInboxWatcher.start(this)
         com.example.financesmstracker.receiver.SmsInboxWatcher.scheduleBackup(this)
