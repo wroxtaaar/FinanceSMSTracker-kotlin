@@ -257,6 +257,13 @@ private class GmailRowUpsert(
 
         if (remoteReference != null && localReference != null && !sameReference) return null
 
+        // Two different named merchants are two different payments, even for
+        // the same amount on the same card. Without this, several equal
+        // spends fought over one local row and rewrote its time on every pull.
+        if (!sameReference &&
+            !TransactionDuplicateRules.merchantsCompatible(candidate.merchant, transaction.merchantOrPayee)
+        ) return null
+
         // The same UPI RRN can legitimately appear on both ledger sides of
         // an internal transfer. Reference identity therefore never overrides
         // a contradictory bank/account identity.

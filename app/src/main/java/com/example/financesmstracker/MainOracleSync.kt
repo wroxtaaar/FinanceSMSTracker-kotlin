@@ -98,7 +98,8 @@ internal fun MainActivity.repairHistoryOnce() {
     }
 }
 
-private const val KEY_REPAIR_V1 = "repair_wrong_times_v1"
+// v2: the first repair was undone by the Gmail merge, which has since been fixed.
+private const val KEY_REPAIR_V1 = "repair_wrong_times_v2"
 
 internal fun MainActivity.showSmsHandlingLog() {
     val allEntries = SmsHandlingLog.read(this)
