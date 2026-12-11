@@ -541,7 +541,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         releaseExpenseQueue()
-        oracleExecutor.shutdownNow()
+        // The executors are shared by the whole app (AppExecutors) and must outlive this screen.
         super.onDestroy()
         dbHelper.close()
     }
