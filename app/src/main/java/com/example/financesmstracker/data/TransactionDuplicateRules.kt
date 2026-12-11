@@ -118,16 +118,18 @@ object TransactionDuplicateRules {
             second.paymentMethod == PaymentMethod.UNKNOWN ||
             first.paymentMethod == second.paymentMethod
 
+    private fun evidence(t: Transaction) = MergeEvidence(t.bank, t.accountLastFour, t.refNumber, t.merchantName)
+
     fun safeDuplicates(first: Transaction, second: Transaction): Boolean {
         if (!sameEventShape(first, second)) return false
 
         val firstBank = normalizedBank(first.bank)
         val secondBank = normalizedBank(second.bank)
-        if (firstBank != null && secondBank != null && firstBank != secondBank) return false
+        if (MergeRules.bankClash(evidence(first), evidence(second))) return false
 
         val firstLast4 = first.accountLastFour?.trim().orEmpty()
         val secondLast4 = second.accountLastFour?.trim().orEmpty()
-        if (firstLast4.isNotEmpty() && secondLast4.isNotEmpty() && firstLast4 != secondLast4) return false
+        if (MergeRules.last4Clash(evidence(first), evidence(second))) return false
 
         val firstRef = TransactionReferenceNormalizer.normalize(first.refNumber)
         val secondRef = TransactionReferenceNormalizer.normalize(second.refNumber)
@@ -158,11 +160,11 @@ object TransactionDuplicateRules {
 
         val firstBank = normalizedBank(first.bank)
         val secondBank = normalizedBank(second.bank)
-        if (firstBank != null && secondBank != null && firstBank != secondBank) return false
+        if (MergeRules.bankClash(evidence(first), evidence(second))) return false
 
         val firstLast4 = first.accountLastFour?.trim().orEmpty()
         val secondLast4 = second.accountLastFour?.trim().orEmpty()
-        if (firstLast4.isNotEmpty() && secondLast4.isNotEmpty() && firstLast4 != secondLast4) return false
+        if (MergeRules.last4Clash(evidence(first), evidence(second))) return false
 
         val firstRef = TransactionReferenceNormalizer.normalize(first.refNumber)
         val secondRef = TransactionReferenceNormalizer.normalize(second.refNumber)

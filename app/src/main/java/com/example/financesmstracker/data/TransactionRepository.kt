@@ -147,21 +147,6 @@ class TransactionRepository(private val dbHelper: FinanceDatabaseHelper, private
                     val notificationPaymentMethod = it.getString(6)
                     val notificationAccountType = it.getString(7)
 
-                    val bankCompatible =
-                        notificationBank.isNullOrBlank() ||
-                            transaction.bank.isNullOrBlank() ||
-                            normalizedBank(notificationBank) == normalizedBank(transaction.bank)
-
-                    val last4Compatible =
-                        notificationLast4.isNullOrBlank() ||
-                            transaction.accountLastFour.isNullOrBlank() ||
-                            notificationLast4 == transaction.accountLastFour
-
-                    val referenceCompatible =
-                        notificationReference.isNullOrBlank() ||
-                            transaction.refNumber.isNullOrBlank() ||
-                            notificationReference.equals(transaction.refNumber, ignoreCase = true)
-
                     val directionCompatible =
                         notificationType.equals(transaction.transactionType.name, ignoreCase = true) ||
                             (
@@ -171,12 +156,16 @@ class TransactionRepository(private val dbHelper: FinanceDatabaseHelper, private
                                     notificationAccountType.equals(transaction.accountType.name, ignoreCase = true)
                             )
 
-                    // Two different named merchants are two different spends, even for the same amount.
-                    val merchantCompatible = TransactionDuplicateRules.merchantsCompatible(
-                        it.getString(8), transaction.merchantName
+                    // Bank, last four, reference and merchant: the shared identity checks (MergeRules). Two different
+                    // named merchants are two different spends, even for the same amount.
+                    val identityCompatible = !MergeRules.clash(
+                        MergeEvidence(notificationBank, notificationLast4, notificationReference, it.getString(8)),
+                        MergeEvidence(
+                            transaction.bank, transaction.accountLastFour, transaction.refNumber, transaction.merchantName
+                        )
                     )
 
-                    if (bankCompatible && last4Compatible && referenceCompatible && directionCompatible && merchantCompatible) {
+                    if (identityCompatible && directionCompatible) {
                         val notificationId = it.getLong(0)
 
                         // SMS is authoritative over a provisional Gmail/Oracle row.

@@ -254,20 +254,22 @@ private class GmailRowUpsert(
         val age = kotlin.math.abs(candidate.timestamp - transaction.timestamp)
         if (!sameReference && age > maxAgeMs) return null
 
-        if (remoteReference != null && localReference != null && !sameReference) return null
+        val remoteEvidence = MergeEvidence(
+            transaction.bank, transaction.accountLast4, transaction.reference, transaction.merchantOrPayee
+        )
+        val localEvidence = MergeEvidence(candidate.bank, candidate.last4, candidate.reference, candidate.merchant)
+        if (MergeRules.referenceClash(remoteEvidence, localEvidence)) return null
 
         // Two different named merchants are two different payments, even for
         // the same amount on the same card. Without this, several equal
         // spends fought over one local row and rewrote its time on every pull.
-        if (!sameReference &&
-            !TransactionDuplicateRules.merchantsCompatible(candidate.merchant, transaction.merchantOrPayee)
-        ) return null
+        if (!sameReference && MergeRules.merchantClash(remoteEvidence, localEvidence)) return null
 
         // The same UPI RRN can legitimately appear on both ledger sides of
         // an internal transfer. Reference identity therefore never overrides
         // a contradictory bank/account identity.
-        if (remoteBank != null && localBank != null && remoteBank != localBank) return null
-        if (remoteLast4 != null && localLast4 != null && remoteLast4 != localLast4) return null
+        if (MergeRules.bankClash(remoteEvidence, localEvidence)) return null
+        if (MergeRules.last4Clash(remoteEvidence, localEvidence)) return null
 
         var score = 0
         if (sameReference) score += 1000
