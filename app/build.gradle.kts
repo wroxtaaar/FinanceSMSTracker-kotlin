@@ -81,6 +81,11 @@ android {
         }
     }
 
+    // Robolectric needs the merged manifest and resources to start an app context in plain unit tests.
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
