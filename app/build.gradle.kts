@@ -84,6 +84,14 @@ android {
     // Robolectric needs the merged manifest and resources to start an app context in plain unit tests.
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.testLogging {
+                events("failed")
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                showCauses = true
+                showStackTraces = true
+            }
+        }
     }
 
     compileOptions {
