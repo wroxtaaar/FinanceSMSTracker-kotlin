@@ -85,6 +85,12 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
+            // Robolectric cannot read Java 25 class files (the Gradle JVM here), so run the tests on JDK 17.
+            it.javaLauncher.set(
+                extensions.getByType(org.gradle.jvm.toolchain.JavaToolchainService::class.java).launcherFor {
+                    languageVersion.set(org.gradle.jvm.toolchain.JavaLanguageVersion.of(17))
+                }
+            )
             it.testLogging {
                 events("failed")
                 exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
