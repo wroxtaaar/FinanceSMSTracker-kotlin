@@ -177,7 +177,12 @@ class SmsReceiver : BroadcastReceiver() {
                             parserConfidence = parserResult.confidence
                         )
 
-                        val rowId = repository.insertTransaction(transaction)
+                        // A message already processed once leaves its evidence behind under this hash, even after its
+                        // row was merged with an e-mail or notification copy and took another hash. Without this,
+                        // every inbox re-read matched the merged row again and logged "Saved" each time.
+                        val rowId =
+                            if (repository.getSourceEvidenceByKey(smsHash) != null) -1L
+                            else repository.insertTransaction(transaction)
                         if (rowId != -1L) {
                             val evidence = SourceEvidence(
                                 sourceType = SourceType.SMS,

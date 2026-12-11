@@ -572,6 +572,10 @@ def reconcile_duplicate_transaction(transaction_id):
                     continue
                 if tx["type"] != c["type"]:
                     continue
+                # Same amount on the same card is not enough: two named merchants are two payments.
+                if candidate_ref != tx_ref and not _merchant_values_compatible(
+                        str(tx["merchant_or_payee"] or "").strip(), str(c["merchant_or_payee"] or "").strip()):
+                    continue
                 if tx["bank"] and c["bank"] and _normalize_account_bank(tx["bank"]) != _normalize_account_bank(c["bank"]):
                     continue
                 if tx["account_last4"] and c["account_last4"] and str(tx["account_last4"]).strip() != str(c["account_last4"]).strip():
@@ -654,6 +658,9 @@ def reconcile_duplicate_transaction(transaction_id):
             ).fetchall()
 
         candidates=[c for c in candidates if not _mirror_already_attached(conn,c["id"],tx["id"])]
+        # Same amount within a day is not enough: two named merchants are two payments, not copies.
+        candidates=[c for c in candidates if _merchant_values_compatible(
+            str(tx["merchant_or_payee"] or "").strip(), str(c["merchant_or_payee"] or "").strip())]
         strong=[]
         for c in candidates:
             score=0

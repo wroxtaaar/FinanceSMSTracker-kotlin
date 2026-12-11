@@ -620,3 +620,32 @@ def test_two_real_purchases_with_one_sms_keep_the_second_email_as_its_own_row():
         rows = {r["id"]: r["duplicate_of"] for r in conn.execute("SELECT id, duplicate_of FROM transactions").fetchall()}
     assert rows["gmail:first"] == "sms-first"
     assert rows["gmail:second"] is None
+
+
+def test_gmail_row_never_becomes_a_copy_of_a_different_merchants_spend():
+    """Same amount on the same card a few hours apart, but two different shops: two payments."""
+    from app.ledger import reconcile_duplicate_transaction, sync_transaction
+
+    class T:
+        def __init__(self, id, merchant, timestamp):
+            self.id = id
+            self.amountMinor = 19000
+            self.currency = "INR"
+            self.type = "DEBIT"
+            self.paymentMethod = "CARD"
+            self.accountType = "CREDIT_CARD"
+            self.bank = "AXIS"
+            self.merchantOrPayee = merchant
+            self.accountLast4 = "9206"
+            self.reference = None
+            self.timestamp = timestamp
+            self.category = "GROCERIES"
+            self.confidence = 0.95
+
+    sync_transaction(T("423488-100", "OLD SHOP", 1_800_000_000_000))
+    sync_transaction(T("gmail:newer", "SAHIB", 1_800_000_000_000 + 5 * 60 * 60 * 1000))
+
+    assert reconcile_duplicate_transaction("gmail:newer") is None
+    with connection() as conn:
+        row = conn.execute("SELECT duplicate_of FROM transactions WHERE id='gmail:newer'").fetchone()
+    assert row["duplicate_of"] is None
