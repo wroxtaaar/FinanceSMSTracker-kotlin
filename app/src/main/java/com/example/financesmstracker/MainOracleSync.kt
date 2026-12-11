@@ -248,7 +248,29 @@ internal fun MainActivity.showLedgerAudit() {
                 .getString("last_category_edit", "none yet")
             val lastError = getSharedPreferences("finance_sync_status", android.content.Context.MODE_PRIVATE)
                 .getString("last_flush_error", "none")
-            "PHONE SYNC\n  waiting to send: $queued\n  last send error: $lastError\n  last category edit: $last\n\n"
+            val local = runCatching {
+                val db = dbHelper.readableDatabase
+                val since = System.currentTimeMillis() - 3L * 24 * 60 * 60 * 1000
+                val sb = StringBuilder("LOCAL ROWS ON THIS PHONE (last 3 days; the Home list shows only ACTIVE)\n")
+                db.rawQuery(
+                    "SELECT ${com.example.financesmstracker.data.FinanceDatabaseHelper.COLUMN_ID}, " +
+                        "${com.example.financesmstracker.data.FinanceDatabaseHelper.COLUMN_TRANSACTION_STATUS}, " +
+                        "${com.example.financesmstracker.data.FinanceDatabaseHelper.COLUMN_TIMESTAMP}, " +
+                        "${com.example.financesmstracker.data.FinanceDatabaseHelper.COLUMN_AMOUNT_PAISE}, " +
+                        "${com.example.financesmstracker.data.FinanceDatabaseHelper.COLUMN_MERCHANT_NAME}, " +
+                        "substr(${com.example.financesmstracker.data.FinanceDatabaseHelper.COLUMN_SMS_HASH}, 1, 22) " +
+                        "FROM ${com.example.financesmstracker.data.FinanceDatabaseHelper.TABLE_TRANSACTIONS} " +
+                        "WHERE ${com.example.financesmstracker.data.FinanceDatabaseHelper.COLUMN_TIMESTAMP} > ? " +
+                        "ORDER BY ${com.example.financesmstracker.data.FinanceDatabaseHelper.COLUMN_TIMESTAMP} DESC",
+                    arrayOf(since.toString())
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        sb.append("  #${c.getLong(0)} ${c.getString(1)} ${c.getLong(2)} ${c.getLong(3) / 100.0} ${c.getString(4)} [${c.getString(5)}]\n")
+                    }
+                }
+                sb.append("\n").toString()
+            }.getOrDefault("")
+            "PHONE SYNC\n  waiting to send: $queued\n  last send error: $lastError\n  last category edit: $last\n\n$local"
         }
         val result = FinanceSyncClient(this@showLedgerAudit).fetchAudit().mapCatching { phoneStatus + formatLedgerAudit(it) }
         runOnUiThread {
