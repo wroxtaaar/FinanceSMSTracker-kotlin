@@ -43,7 +43,7 @@ class SmsAuditCoverageTest {
             "E-statement of SBI Credit Card ending XX65 dated 01/04/2024 has been mailed. If not received, SMS ENRS to 5676791. Total Amt Due Rs 3005; Min Amt Due Rs 200; Payable by 21/04/2024. Click https://sbicard.com/quickpaynet to pay your bill"
         )!!
         assertEquals(300_500L, s.amountPaise)
-        assertEquals("65", s.accountLastFour!!.takeLast(2))
+        assertEquals("65", s.accountLastTwo)
     }
 
     @Test
