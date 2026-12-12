@@ -280,7 +280,7 @@ def summary(currency:str="INR",x_sync_token:str=Header(default="")):
     require_token(x_sync_token); return true_available(currency)
 
 class ExpenseAddRequest(BaseModel):
-    transactionIds:list[str]; description:str=""; groupId:Optional[str]=None; payerId:str
+    transactionIds:list[str]; description:str=""; groupId:Optional[str]=None; payerId:str; borrowed:bool=False
 
 class ExpensePart(BaseModel):
     description:str=""; groupId:Optional[str]=None; payerId:str; amountMinor:int
@@ -297,9 +297,9 @@ class ExpenseGroupCountedRequest(BaseModel):
 class ExpenseRefRequest(BaseModel):
     transactionId:str; handled:bool=True
 
-def _expense_call(fn,*args):
+def _expense_call(fn,*args,**kwargs):
     try:
-        return fn(*args)
+        return fn(*args,**kwargs)
     except ExpenseError as e:
         # 503 = the Expense app is unreachable right now, so the phone should try again later;
         # 422 = a wrong choice (missing group, credit row, ...) that retrying cannot fix.
@@ -343,7 +343,7 @@ def expense_link_api(transactionId:str,x_sync_token:str=Header(default="")):
 @app.post("/api/v1/expense/add")
 def expense_add_api(payload:ExpenseAddRequest,x_sync_token:str=Header(default="")):
     require_token(x_sync_token)
-    return _expense_call(expense_add_expense,payload.transactionIds,payload.description,payload.groupId,payload.payerId)
+    return _expense_call(expense_add_expense,payload.transactionIds,payload.description,payload.groupId,payload.payerId,borrowed=payload.borrowed)
 
 @app.post("/api/v1/expense/split")
 def expense_split_api(payload:ExpenseSplitRequest,x_sync_token:str=Header(default="")):

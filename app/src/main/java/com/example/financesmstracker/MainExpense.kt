@@ -327,11 +327,24 @@ internal fun MainActivity.showAddToExpenseDialog(
         setOnTouchListener { _, event -> if (event.action == android.view.MotionEvent.ACTION_DOWN) payerTouched = true; false }
     }
     fun label(text: String) = TextView(this).apply { this.text = text; setPadding(0, pad / 2, 0, 0) }
+    // Money received is either a settlement (someone paid back) or a loan (shows as "you borrowed" in Expense).
+    val kindPayment = android.widget.RadioButton(this).apply { text = "Payment (settling up)"; id = View.generateViewId() }
+    val kindBorrowed = android.widget.RadioButton(this).apply { text = "Borrowed money"; id = View.generateViewId() }
+    val kindGroup = android.widget.RadioGroup(this).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(kindPayment); addView(kindBorrowed)
+        check(if ((job?.borrowed ?: knownLink?.borrowed) == true) kindBorrowed.id else kindPayment.id)
+    }
+    if (isPayment) {
+        box.addView(label("This money is"))
+        box.addView(kindGroup)
+    }
+    fun isBorrowed() = isPayment && kindGroup.checkedRadioButtonId == kindBorrowed.id
     box.addView(label("Group")); box.addView(groupSpinner)
     box.addView(label(if (isPayment) "Paid by (who paid you)" else "Paid by")); box.addView(payerSpinner)
     if (isPayment) {
         box.addView(TextView(this).apply {
-            text = "Recorded as a payment to you, not as an expense. It lowers what you owe (or raises what you are owed)."
+            text = "A payment lowers what you owe (or raises what you are owed). Borrowed money is recorded as an expense the other person paid and you owe in full."
             textSize = 12f
             alpha = 0.7f
             setPadding(0, pad / 2, 0, 0)
@@ -400,7 +413,8 @@ internal fun MainActivity.showAddToExpenseDialog(
                 description = items.text.toString(),
                 groupId = group?.id,
                 payerId = payer.id,
-                createdAt = System.currentTimeMillis()
+                createdAt = System.currentTimeMillis(),
+                borrowed = isBorrowed()
             )
         )
         s.dismiss()
@@ -511,6 +525,7 @@ internal fun MainActivity.showAddToExpenseDialog(
             val index = opts.groups.indexOfFirst { it.id == link.groupId }
             if (index >= 0) groupSpinner.setSelection(index + 1)
         }
+        if (isPayment && job == null) kindGroup.check(if (link.borrowed) kindBorrowed.id else kindPayment.id)
         if (job == null && !payerTouched) {
             val index = users.indexOfFirst { it.id == link.payerId }
             if (index >= 0) payerSpinner.setSelection(index)

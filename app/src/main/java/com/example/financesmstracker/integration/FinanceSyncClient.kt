@@ -217,7 +217,7 @@ class FinanceSyncClient(
     }
 
     /** One Expense expense for one or more transactions (their total). */
-    fun addToExpense(transactionIds: List<String>, description: String, groupId: String?, payerId: String): Result<String> {
+    fun addToExpense(transactionIds: List<String>, description: String, groupId: String?, payerId: String, borrowed: Boolean = false): Result<String> {
         if (baseUrl.isBlank()) return Result.failure(IllegalStateException("Oracle URL is not configured"))
         if (token.isBlank()) return Result.failure(IllegalStateException("Oracle sync token is not configured"))
         val json = JSONObject().apply {
@@ -225,6 +225,7 @@ class FinanceSyncClient(
             put("description", description)
             if (groupId != null) put("groupId", groupId)
             put("payerId", payerId)
+            if (borrowed) put("borrowed", true)
         }
         return post("/api/v1/expense/add", json.toString())
     }

@@ -138,6 +138,7 @@ data class ExpenseLink(
     val payerId: String?,
     val together: Int,
     val payment: Boolean = false,
+    val borrowed: Boolean = false,
     val split: Boolean = false,
     val parts: List<ExpensePart> = emptyList(),
     val allocatedMinor: Long = 0,
@@ -156,6 +157,7 @@ data class ExpenseLink(
                 payerId = text("payerId"),
                 together = json.optInt("together", 0),
                 payment = json.optBoolean("payment", false),
+                borrowed = json.optBoolean("borrowed", false),
                 split = json.optBoolean("split", false),
                 parts = (0 until (json.optJSONArray("parts")?.length() ?: 0)).map { i ->
                     val p = json.getJSONArray("parts").getJSONObject(i)

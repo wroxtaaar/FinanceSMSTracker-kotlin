@@ -32,6 +32,15 @@ class ExpensePendingQueueTest {
     }
 
     @Test
+    fun borrowedSurvivesTheQueueAndOldLinesStillRead() {
+        val borrowed = job("1", "a").copy(borrowed = true)
+        assertEquals(borrowed, PendingExpense.decode(borrowed.encode()))
+        // A line saved by the previous build has no borrowed field and reads as a normal job.
+        val old = job("2", "b").encode().substringBeforeLast("|")
+        assertEquals(job("2", "b"), PendingExpense.decode(old))
+    }
+
+    @Test
     fun aListOfJobsRoundTripsAndBrokenLinesAreSkipped() {
         val items = listOf(job("1", "a"), job("2", "b", "c", local = listOf(2L, 3L)))
         val text = ExpensePendingLogic.encodeAll(items) + "\nnot a job\n\n"

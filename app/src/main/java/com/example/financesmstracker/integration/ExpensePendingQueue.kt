@@ -21,7 +21,9 @@ data class PendingExpense(
     val createdAt: Long,
     val attempts: Int = 0,
     val failed: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    /** Money received that is a loan (shown in Expense as "you borrowed"), not a settlement payment. */
+    val borrowed: Boolean = false
 ) {
     /** One line of text. Every field is URL-encoded, so no separator can appear inside a value. */
     fun encode(): String = listOf(
@@ -35,7 +37,8 @@ data class PendingExpense(
         createdAt.toString(),
         attempts.toString(),
         failed.toString(),
-        encOrNull(error)
+        encOrNull(error),
+        borrowed.toString()
     ).joinToString("|")
 
     companion object {
@@ -46,7 +49,7 @@ data class PendingExpense(
 
         fun decode(line: String): PendingExpense? {
             val p = line.split("|")
-            if (p.size != 11 || p[0] != "v1") return null
+            if ((p.size != 11 && p.size != 12) || p[0] != "v1") return null
             return runCatching {
                 PendingExpense(
                     id = dec(p[1]),
@@ -58,7 +61,8 @@ data class PendingExpense(
                     createdAt = p[7].toLong(),
                     attempts = p[8].toInt(),
                     failed = p[9].toBoolean(),
-                    error = decOrNull(p[10])
+                    error = decOrNull(p[10]),
+                    borrowed = p.size == 12 && p[11].toBoolean()
                 )
             }.getOrNull()
         }
@@ -234,7 +238,7 @@ object ExpensePendingQueue {
                     continue
                 }
 
-                val result = FinanceSyncClient(app).addToExpense(next.oracleIds, next.description, next.groupId, next.payerId)
+                val result = FinanceSyncClient(app).addToExpense(next.oracleIds, next.description, next.groupId, next.payerId, next.borrowed)
                 val error = result.exceptionOrNull()?.let { it.message ?: it.toString() }
                 if (error == null) ExpenseLinkedCache.markLinked(app, next.oracleIds) // the buttons now say "Update"
 

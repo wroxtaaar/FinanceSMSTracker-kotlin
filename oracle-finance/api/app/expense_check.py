@@ -521,7 +521,7 @@ def link_info(transaction_id, currency="INR"):
         with connection() as conn:
             together = conn.execute(
                 "SELECT COUNT(*) c, SUM(amount_minor) a FROM expense_links WHERE expense_id=?", (link["expense_id"],)).fetchone()
-        out.update(linked=True, payment=link["kind"] == "payment", description=link["description"], groupId=link["group_id"], payerId=link["payer_id"],
+        out.update(linked=True, payment=link["kind"] in ("payment", "borrowed"), borrowed=link["kind"] == "borrowed", description=link["description"], groupId=link["group_id"], payerId=link["payer_id"],
                    together=int(together["c"]), togetherMinor=int(together["a"] or 0))
     return out
 
@@ -690,8 +690,11 @@ def _why_not_counted(rows):
     return "Only spends and money received that count toward Splitwise can be added"
 
 
-def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None):
-    """One Expense expense for one or more ledger rows (their sum). Re-adding the same rows updates it."""
+def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None, borrowed=False):
+    """One Expense expense for one or more ledger rows (their sum). Re-adding the same rows updates it.
+
+    `borrowed`: money received is not a settlement but a loan: an expense paid by `payer_id` that the other
+    person owes in full ("you borrowed"). It lowers Splitwise the same way the credit already does."""
     if isinstance(transaction_ids, str):
         transaction_ids = [transaction_ids]
     s = settings()
@@ -710,11 +713,12 @@ def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None):
     if all(r["id"] in eligible for r in rows):
         kind = "expense"
     elif all(r["id"] in payments for r in rows):
-        kind = "payment"
+        kind = "expense" if borrowed else "payment"
     elif any(r["id"] in eligible for r in rows) and any(r["id"] in payments for r in rows):
         raise ExpenseError("Select either spends or money received, not both")
     else:
         raise ExpenseError(_why_not_counted(rows))
+    link_kind = "borrowed" if borrowed and kind == "expense" and all(r["id"] in payments for r in rows) else kind
     now_ms = now_ms or int(datetime.now(timezone.utc).timestamp() * 1000)
     for attempt in (0, 1):
         # The saved copy is at most a minute old; if the choice does not fit it, read fresh once before saying no.
@@ -767,7 +771,7 @@ def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None):
             conn.execute(
                 "INSERT OR REPLACE INTO expense_links(transaction_id,expense_id,description,group_id,payer_id,amount_minor,created_at,kind)"
                 " VALUES(?,?,?,?,?,?,?,?)",
-                (r["id"], record["id"], str(description or ""), group_id, payer_id, int(r["amount_minor"]), now_ms, kind))
+                (r["id"], record["id"], str(description or ""), group_id, payer_id, int(r["amount_minor"]), now_ms, link_kind))
             conn.execute("DELETE FROM expense_handled WHERE transaction_id=?", (r["id"],))
     return {"status": "ok", "expenseId": record["id"], "kind": kind,
             "description": record.get("description") or record.get("note") or "",

@@ -220,3 +220,8 @@ def test_one_transaction_can_be_split_into_parts_in_different_groups(tmp_path, m
     assert S.remove_expense("sms:a")["status"] == "removed"
     assert [r for r in store.values() if not r.get("deleted")] == []
     assert S.link_info("sms:a")["linked"] is False
+
+
+def test_borrowed_money_is_an_expense_the_other_person_paid_and_i_owe_in_full():
+    rec = S.build_expense([tx("a", NOON, 6_000_000, "Papa")], "Salary", {"id": "g1", "members": [ME, DAD]}, DAD, [], 5)
+    assert rec["payer"] == DAD and rec["splits"] == {ME: 6_000_000}
