@@ -29,6 +29,23 @@ def _merchant_values_compatible(first, second):
     return a == b or a in b or b in a
 
 
+_LINK_GRACE_MS = 10 * 60 * 1000
+
+
+def _written_before_it_happened(conn, first, second):
+    """True when one row was already written to Expense before the other one even happened.
+
+    A spend cannot be added to Expense before it exists, so two rows where one was added earlier than the other's
+    time are two separate payments (an identical purchase at the same shop), never copies of one."""
+    for a, b in ((first, second), (second, first)):
+        link = conn.execute(
+            "SELECT MIN(created_at) c FROM (SELECT created_at FROM expense_links WHERE transaction_id=?"
+            " UNION ALL SELECT created_at FROM expense_parts WHERE transaction_id=?)", (str(a["id"]), str(a["id"]))).fetchone()
+        if link and link["c"] is not None and int(link["c"]) < int(b["timestamp"]) - _LINK_GRACE_MS:
+            return True
+    return False
+
+
 def _mirror_kind(source_id):
     source_id = str(source_id)
     if source_id.startswith("notification:"):
@@ -419,7 +436,7 @@ class _DuplicateRepair:
             if not reference:
                 continue
 
-            if _rows_are_duplicate(row, referenced):
+            if _rows_are_duplicate(row, referenced) and not _written_before_it_happened(self.conn, row, referenced):
                 candidates.append(referenced)
                 candidate_refs.add(reference)
         return candidates, candidate_refs
@@ -434,6 +451,7 @@ class _DuplicateRepair:
                 and not _is_card_bill_credit(candidate)
                 and _is_mirror_id(candidate["id"])
                 and _rows_are_duplicate(row, candidate)
+                and not _written_before_it_happened(self.conn, row, candidate)
                 and not self._second_mirror_of_same_kind(row, candidate)
             )
         ]
@@ -562,7 +580,8 @@ def reconcile_duplicate_transaction(transaction_id):
                 (tx["id"],tx["timestamp"])
             ).fetchall()
 
-            candidates=[c for c in candidates if not _mirror_already_attached(conn,c["id"],tx["id"])]
+            candidates=[c for c in candidates if not _mirror_already_attached(conn,c["id"],tx["id"])
+                        and not _written_before_it_happened(conn,tx,c)]
             strong=[]
             for c in candidates:
                 candidate_ref = normalize_reference(c["reference"])
@@ -657,7 +676,8 @@ def reconcile_duplicate_transaction(transaction_id):
                 (tx["id"],tx["amount_minor"],tx["orig_amount_minor"],tx["orig_currency"],tx["currency"],tx["type"],tx["timestamp"],tx["timestamp"])
             ).fetchall()
 
-        candidates=[c for c in candidates if not _mirror_already_attached(conn,c["id"],tx["id"])]
+        candidates=[c for c in candidates if not _mirror_already_attached(conn,c["id"],tx["id"])
+                    and not _written_before_it_happened(conn,tx,c)]
         # Same amount within a day is not enough: two named merchants are two payments, not copies.
         candidates=[c for c in candidates if _merchant_values_compatible(
             str(tx["merchant_or_payee"] or "").strip(), str(c["merchant_or_payee"] or "").strip())]

@@ -649,3 +649,36 @@ def test_gmail_row_never_becomes_a_copy_of_a_different_merchants_spend():
     with connection() as conn:
         row = conn.execute("SELECT duplicate_of FROM transactions WHERE id='gmail:newer'").fetchone()
     assert row["duplicate_of"] is None
+
+
+def test_an_identical_purchase_is_not_a_copy_of_one_already_written_to_expense():
+    """Same shop, same amount, same card, hours apart. The first was added to Expense before the second happened."""
+    from app.ledger import reconcile_duplicate_transaction, sync_transaction
+
+    class T:
+        def __init__(self, id, timestamp):
+            self.id = id
+            self.amountMinor = 2000
+            self.currency = "INR"
+            self.type = "DEBIT"
+            self.paymentMethod = "CARD"
+            self.accountType = "CREDIT_CARD"
+            self.bank = "AXIS"
+            self.merchantOrPayee = "JIBCHHI DEV"
+            self.accountLast4 = "9206"
+            self.reference = None
+            self.timestamp = timestamp
+            self.category = "GROCERIES"
+            self.confidence = 0.95
+
+    first = 1_800_000_000_000
+    sync_transaction(T("423488-100", first))
+    with connection() as conn:
+        conn.execute("INSERT INTO expense_links(transaction_id,expense_id,description,group_id,payer_id,amount_minor,created_at)"
+                     " VALUES('423488-100','led-x','old','g','me',2000,?)", (first + 60_000,))
+    sync_transaction(T("gmail:later", first + 5 * 60 * 60 * 1000))
+
+    assert reconcile_duplicate_transaction("gmail:later") is None
+    with connection() as conn:
+        row = conn.execute("SELECT duplicate_of FROM transactions WHERE id='gmail:later'").fetchone()
+    assert row["duplicate_of"] is None
