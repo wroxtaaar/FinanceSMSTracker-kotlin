@@ -25,7 +25,7 @@ class AxisSmsParser : SmsParser {
         val leadsWithDebit = Regex("""^\s*debit\s+(?:inr|rs)""").containsMatchIn(lowerBody)
         val leadsWithCredit = Regex("""^\s*credit\s+(?:inr|rs)""").containsMatchIn(lowerBody)
         val isCredit = lowerBody.contains("credited") || lowerBody.contains("received") || lowerBody.contains("added") || lowerBody.contains("refund") ||
-            lowerBody.contains("txn reversal") || leadsWithCredit
+            lowerBody.contains("txn reversal") || Regex("""\btxn\s+of\b.{0,120}\bis\s+reversed\b""").containsMatchIn(lowerBody) || leadsWithCredit
         val isDebit = leadsWithDebit || lowerBody.contains("debited") || lowerBody.contains("deducted") || lowerBody.contains("spent") || lowerBody.contains("paid") || lowerBody.contains("charged") || lowerBody.contains("transferred") || lowerBody.contains("transfer")
 
         if (!isCredit && !isDebit) {

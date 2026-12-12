@@ -159,3 +159,49 @@ class HdfcMaskedAccountTest {
         )
     }
 }
+
+class CardPaymentWordingsTest {
+    private fun pay(sender: String, body: String) = CardBillPaymentSmsParser.parse(sender, body)
+
+    @Test
+    fun iciciVisaMoneyTransferPayment() {
+        val p = pay("TM-ICICIB", "Dear Customer, Payment of INR 5000 for your ICICI Bank Credit Card Account XX1012 has been received through Visa Money Transfer on 10-FEB-23. Thank you.")!!
+        assertEquals(500_000L, p.amountPaise)
+        assertEquals("ICICI", p.cardBank)
+    }
+
+    @Test
+    fun sbiVisaMoneyTransferPayment() {
+        val p = pay("BP-MYSBIC", "We have received payment of Rs. 1000 via Visa Money Transfer and same has been credited to your SBI Card no xxxx65 on 02-feb-23.You can also use NEFT to pay your SBI Card bill and get credit of funds within 3 banking hrs.")!!
+        assertEquals(100_000L, p.amountPaise)
+        assertEquals("SBI", p.cardBank)
+    }
+
+    @Test
+    fun indusIndThankYouPayment() {
+        val p = pay("VM-INDUSB", "Dear Customer, thank you for your Payment of INR 388.00 towards your IndusInd Bank Credit Card on 04/08/2023 - IndusInd Bank")!!
+        assertEquals(38_800L, p.amountPaise)
+        assertEquals("INDUSIND", p.cardBank)
+    }
+
+    @Test
+    fun mobiKwikCardPayment() {
+        val p = pay("VM-MOBIKW", "Payment of Rs.100 received for your AXIS BANK LTD. card ending with XXXXXXXXXXXX0116 on 14-05-2023 07:57:34 and shall reflect in your a/c shortly. -MobiKwik")!!
+        assertEquals(10_000L, p.amountPaise)
+        assertEquals("AXIS", p.cardBank)
+        assertEquals("0116", p.cardLastFour)
+    }
+
+    @Test
+    fun axisReversedSpendIsACredit() {
+        val r = SmsParserManager().parse("TM-AxisBK", "Txn of INR 34.44 on Axis Bank Credit Card no. XX0116 on 29-01-23 22:29:54 at UBERINDIASY is reversed. Avl limit ( INR): 12600. Call 18605005555, if txn not done by you - Axis Bank")
+        assertEquals(TransactionType.CREDIT, r.transactionType)
+        assertEquals(3_444L, r.amountPaise)
+    }
+
+    @Test
+    fun overdueRemindersAreNotSpends() {
+        assertTrue(SenderTrustManager.isNonTransactionalFinancialMessage("Your Axis Bank Ace Credit Card XX0116 bill of INR 32229.32 is overdue. Pls make min payment of INR -3130 to continue using your Credit CARD"))
+        assertTrue(SenderTrustManager.isNonTransactionalFinancialMessage("We are yet to receive the payment for your Axis Bank PERSONAL LOAN A/c. Kindly repay the total overdue of INR 11500.00 at the earliest"))
+    }
+}

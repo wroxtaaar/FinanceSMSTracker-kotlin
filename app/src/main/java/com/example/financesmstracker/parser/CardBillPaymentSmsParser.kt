@@ -31,6 +31,8 @@ object CardBillPaymentSmsParser {
         """(?i)\b(?:credit\s+card|card)\s+(?:no\.?|number|ending(?:\s+(?:in|with))?|ending)?\s*(?:XXXX|XXX|XX|X{2,}|\*{2,})?[- ]?([0-9]{4})\b"""
     )
 
+    private val walletCardPayment = Regex("""(?is)\bpayment\s+of\b.{0,30}\breceived\s+for\s+your\b.{0,40}\bcard\s+ending""")
+
     private val bankRegexes = listOf(
         "HDFC" to Regex("""(?i)\bHDFC(?:\s*Bank)?\b"""),
         "AXIS" to Regex("""(?i)\bAxis(?:\s+Bank)?\b"""),
@@ -49,14 +51,26 @@ object CardBillPaymentSmsParser {
 
         val text = messageBody.replace("\u00A0", " ").trim()
         val lower = text.lowercase()
-        if (!Regex("""\bcredit\s+card\b""").containsMatchIn(lower)) return null
+        val mentionsCard = Regex("""\bcredit\s+card\b""").containsMatchIn(lower) ||
+            Regex("""\bsbi\s+card\b""").containsMatchIn(lower) ||
+            walletCardPayment.containsMatchIn(lower)
+        if (!mentionsCard) return null
         if (lower.contains("cashback")) return null // a reward credit, handled by CashbackSmsParser
 
         val destinationPaymentSignal =
             Regex("""(?is)(?:credited\s+to|payment\s+(?:received|processed|successful|completed|credited)|received\s+(?:your\s+)?payment|received\s+(?:towards|for|on)|paid\s+(?:towards|for|on|to)).{0,120}\bcredit\s+card\b""").containsMatchIn(lower) ||
             Regex("""(?is)\bcredit\s+card\b.{0,100}(?:payment\s+(?:received|processed|successful|completed)|has\s+been\s+(?:processed|credited)|credited\s+to)""").containsMatchIn(lower)
 
-        if (!destinationPaymentSignal) return null
+        // Other issuers' wordings: ICICI "Payment of INR 5000 for your … Credit Card Account XX1012 has been received through Visa
+        // Money Transfer", SBI "received payment … credited to your SBI Card no xxxx65", IndusInd "thank you for your payment of
+        // INR … towards your … Credit Card", MobiKwik "Payment of Rs.100 received for your AXIS BANK LTD. card ending with …".
+        val otherWording =
+            Regex("""(?is)\bpayment\s+of\b.{0,80}\bcredit\s+card\b.{0,60}\bhas\s+been\s+received\b""").containsMatchIn(lower) ||
+            Regex("""(?is)\breceived\s+payment\b.{0,160}\bcredited\s+to\s+your\s+sbi\s+card\b""").containsMatchIn(lower) ||
+            Regex("""(?is)\bthank\s+you\s+for\s+your\s+payment\b.{0,80}\bcredit\s+card\b""").containsMatchIn(lower) ||
+            walletCardPayment.containsMatchIn(lower)
+
+        if (!destinationPaymentSignal && !otherWording) return null
 
         val amountMatch = amountRegex.find(text) ?: return null
         val amountPaise = runCatching {
