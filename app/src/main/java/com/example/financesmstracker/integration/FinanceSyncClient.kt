@@ -229,6 +229,22 @@ class FinanceSyncClient(
         return post("/api/v1/expense/add", json.toString())
     }
 
+    /** One transaction written to Expense as several entries (each with its own group and payer). */
+    fun splitExpense(transactionId: String, parts: List<ExpensePart>): Result<String> {
+        if (baseUrl.isBlank()) return Result.failure(IllegalStateException("Oracle URL is not configured"))
+        if (token.isBlank()) return Result.failure(IllegalStateException("Oracle sync token is not configured"))
+        val array = org.json.JSONArray()
+        parts.forEach {
+            array.put(JSONObject().apply {
+                put("description", it.description)
+                if (it.groupId != null) put("groupId", it.groupId)
+                put("payerId", it.payerId)
+                put("amountMinor", it.amountMinor)
+            })
+        }
+        return post("/api/v1/expense/split", JSONObject().put("transactionId", transactionId).put("parts", array).toString())
+    }
+
     fun removeFromExpense(transactionId: String): Result<String> =
         post("/api/v1/expense/remove", JSONObject().put("transactionId", transactionId).toString())
 

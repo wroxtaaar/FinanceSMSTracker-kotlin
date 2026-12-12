@@ -267,6 +267,11 @@ internal fun MainActivity.showAddToExpenseDialog(
         Toast.makeText(this, "Select either spends or money received, not both", Toast.LENGTH_SHORT).show()
         return
     }
+    // Already written as several parts: this sheet is the split sheet.
+    if (!isPayment && txs.size == 1 && knownLink?.split == true) {
+        showSplitExpenseDialog(txs[0], knownLink, onDone)
+        return
+    }
     if (!beginAction("add-to-expense")) return
     val ids = txs.map { oracleIdOf(it) }
     val localIds = txs.map { it.id }
@@ -337,6 +342,20 @@ internal fun MainActivity.showAddToExpenseDialog(
     var users: List<com.example.financesmstracker.integration.ExpensePerson> = emptyList()
     var currentLink: ExpenseLink? = knownLink
     lateinit var sheet: FormSheet
+
+    // One transaction, several Expense entries (some for others, some for yourself).
+    if (!isPayment && txs.size == 1) {
+        box.addView(TextView(this).apply {
+            text = "Split into parts…"
+            textSize = 15f
+            setPadding(0, pad, 0, pad / 2)
+            setOnClickListener {
+                val link = currentLink
+                sheet.dismiss()
+                showSplitExpenseDialog(txs[0], link, onDone)
+            }
+        })
+    }
 
     fun currentGroupId() = options?.groups?.getOrNull(groupSpinner.selectedItemPosition - 1)?.id
     fun currentPayerId() = users.getOrNull(payerSpinner.selectedItemPosition)?.id

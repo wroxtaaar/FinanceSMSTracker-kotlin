@@ -137,7 +137,11 @@ data class ExpenseLink(
     val groupId: String?,
     val payerId: String?,
     val together: Int,
-    val payment: Boolean = false
+    val payment: Boolean = false,
+    val split: Boolean = false,
+    val parts: List<ExpensePart> = emptyList(),
+    val allocatedMinor: Long = 0,
+    val amountMinor: Long = 0
 ) {
     companion object {
         fun parse(json: JSONObject): ExpenseLink {
@@ -151,11 +155,26 @@ data class ExpenseLink(
                 groupId = text("groupId"),
                 payerId = text("payerId"),
                 together = json.optInt("together", 0),
-                payment = json.optBoolean("payment", false)
+                payment = json.optBoolean("payment", false),
+                split = json.optBoolean("split", false),
+                parts = (0 until (json.optJSONArray("parts")?.length() ?: 0)).map { i ->
+                    val p = json.getJSONArray("parts").getJSONObject(i)
+                    ExpensePart(
+                        description = p.optString("description", ""),
+                        groupId = if (p.isNull("groupId")) null else p.optString("groupId").takeIf { it.isNotBlank() },
+                        payerId = p.optString("payerId", ""),
+                        amountMinor = p.optLong("amountMinor", 0)
+                    )
+                },
+                allocatedMinor = json.optLong("allocatedMinor", 0),
+                amountMinor = json.optLong("amountMinor", 0)
             )
         }
     }
 }
+
+/** One piece of a transaction that was written to Expense as its own entry. */
+data class ExpensePart(val description: String, val groupId: String?, val payerId: String, val amountMinor: Long)
 
 /** One expense on either side of the ledger / Expense comparison. */
 data class ExpenseCheckItem(val timestamp: Long, val label: String, val amountMinor: Long, val id: String = "")
