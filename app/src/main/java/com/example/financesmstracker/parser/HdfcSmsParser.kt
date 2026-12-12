@@ -3,6 +3,8 @@ package com.example.financesmstracker.parser
 import com.example.financesmstracker.util.TransactionReferenceExtractor
 import java.util.regex.Pattern
 
+private val maskedAccount = Regex("(?i)(?:bank|card|a/c|acct|account)(?:\\s*no\\.?)?\\s+[x*]+\\s*([0-9]{4})\\b")
+
 class HdfcSmsParser : SmsParser {
     override fun parse(sender: String, messageBody: String): ParserResult? {
         if (!sender.contains("HDFC", ignoreCase = true)) {
@@ -62,7 +64,8 @@ class HdfcSmsParser : SmsParser {
             cardEndingMatcher.find() -> cardEndingMatcher.group(1)
             else -> {
                 val accMatcher = Pattern.compile("(?:a/c|acct|account|card)\\s*(?:no\\.)?\\s*(?:\\*+|xx|XXXX)?([0-9]{4})", Pattern.CASE_INSENSITIVE).matcher(messageBody)
-                if (accMatcher.find()) accMatcher.group(1) else null
+                if (accMatcher.find()) accMatcher.group(1)
+                else maskedAccount.find(messageBody)?.groupValues?.get(1)
             }
         }
 

@@ -118,3 +118,44 @@ class SmsAuditCoverageTest {
         assertFalse(r.isTransaction)
     }
 }
+
+class HdfcMaskedAccountTest {
+    private val manager = SmsParserManager()
+
+    @Test
+    fun debitedFromHdfcBankXxKeepsTheLastFour() {
+        val r = manager.parse(
+            "HDFCBK",
+            "UPDATE: INR 5,000.00 debited from HDFC Bank XX9591 on 10-FEB-23. Info: UPI-PostPe-cf.postpe@icici-ICIC0DC0099-304189337200-Payment from Phone"
+        )
+        assertEquals("9591", r.accountLastFour)
+    }
+
+    @Test
+    fun creditedToMaskedAccountKeepsTheLastFour() {
+        val r = manager.parse(
+            "AD-HDFCBK",
+            "HDFC Bank: Rs. 17000.00 credited to a/c XXXXXX9591 on 05-02-23 by a/c linked to VPA 9205971964@ybl (UPI Ref No  340275573962)."
+        )
+        assertEquals("9591", r.accountLastFour)
+    }
+
+    @Test
+    fun cardWithSingleXKeepsTheLastFour() {
+        val r = manager.parse(
+            "AD-HDFCBK",
+            "Rs.159.59 spent on HDFC Bank Card x5304 at UBER INDIA SYSTE PVT L on 2025-04-09:17:09:51.Not U? To Block & Reissue Call 18002586161/SMS BLOCK CC 5304 to 7308080808"
+        )
+        assertEquals("5304", r.accountLastFour)
+    }
+
+    @Test
+    fun securityWithheldNoticeIsNotASpend() {
+        assertEquals(
+            true,
+            SenderTrustManager.isNonTransactionalFinancialMessage(
+                "Dear Customer, transaction of INR 51,180.00 on ICICI Bank Credit Card XX1012 is withheld due to security reasons. Please call our Customer Care."
+            )
+        )
+    }
+}
