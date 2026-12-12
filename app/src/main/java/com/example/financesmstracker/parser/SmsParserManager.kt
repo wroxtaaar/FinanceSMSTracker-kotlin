@@ -5,6 +5,8 @@ class SmsParserManager {
         HdfcSmsParser(),
         AxisSmsParser(),
         IciciSmsParser(),
+        IndusIndSmsParser(),
+        HsbcSmsParser(),
         SbiCardSmsParser(),
         GenericSmsParser()
     )

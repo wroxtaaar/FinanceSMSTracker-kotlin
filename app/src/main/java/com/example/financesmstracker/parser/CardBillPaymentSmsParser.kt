@@ -24,15 +24,15 @@ object CardBillPaymentSmsParser {
     )
 
     private val cardWithBankRegex = Regex(
-        """(?i)\b(SBI|AXIS|HDFC|ICICI|INDUSIND|KOTAK)(?:\s+BANK)?\s+(?:CREDIT\s+CARD|CARD)\b[^.0-9₹]{0,40}?(?:NO\.?|NUMBER|ENDING(?:\s+IN)?|XX+|X{2,}|\*{2,})?\s*[- ]?([0-9]{2,4})\b"""
+        """(?i)\b(SBI|AXIS|HDFC|ICICI|INDUSIND|KOTAK)(?:\s+BANK)?\s+(?:CREDIT\s+CARD|CARD)\b[^.0-9₹]{0,40}?(?:NO\.?|NUMBER|ENDING(?:\s+(?:IN|WITH))?|XX+|X{2,}|\*{2,})?\s*[- ]?([0-9]{2,4})\b"""
     )
 
     private val cardSuffixRegex = Regex(
-        """(?i)\b(?:credit\s+card|card)\s+(?:no\.?|number|ending(?:\s+in)?|ending)?\s*(?:XXXX|XXX|XX|X{2,}|\*{2,})?[- ]?([0-9]{4})\b"""
+        """(?i)\b(?:credit\s+card|card)\s+(?:no\.?|number|ending(?:\s+(?:in|with))?|ending)?\s*(?:XXXX|XXX|XX|X{2,}|\*{2,})?[- ]?([0-9]{4})\b"""
     )
 
     private val bankRegexes = listOf(
-        "HDFC" to Regex("""(?i)\bHDFC(?:\s+Bank)?\b"""),
+        "HDFC" to Regex("""(?i)\bHDFC(?:\s*Bank)?\b"""),
         "AXIS" to Regex("""(?i)\bAxis(?:\s+Bank)?\b"""),
         "ICICI" to Regex("""(?i)\bICICI(?:\s+Bank)?\b"""),
         "SBI" to Regex("""(?i)\bSBI(?:\s+Card|\s+Bank)?\b"""),

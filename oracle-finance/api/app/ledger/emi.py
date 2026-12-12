@@ -15,7 +15,8 @@ _IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 # Banks sometimes debit a day or two after the due date.
 _LATE_DEBIT_DAYS = 3
 # An EMI debit names no payee; anything naming a person or shop is a real payment.
-_LOAN_PAYEE = re.compile(r"(?i)\b(?:emi|loan|ach|nach|ecs|mandate)\b")
+# Bank narrations glue the word with underscores ("PPR0093_EMI_10-12-"), so \b would not see it.
+_LOAN_PAYEE = re.compile(r"(?i)(?<![a-z])(?:emi|loan|ach|nach|ecs|mandate)(?![a-z])")
 
 
 def _ist(ms):

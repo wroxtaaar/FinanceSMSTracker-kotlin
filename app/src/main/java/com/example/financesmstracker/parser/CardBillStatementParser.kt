@@ -13,6 +13,8 @@ data class CardBillStatement(
 
 object CardBillStatementParser {
     private val amountPatterns = listOf(
+        // SBI: "Total Amt Due Rs 5009; Min Amt Due Rs 200". HDFC: "Total due amt: Rs.1,492.00" / "Total due: Rs.8,226.00".
+        Regex("""(?is)total\s+(?:amt\.?\s+|amount\s+)?due(?:\s+amt)?\s*[:\-]?\s*(?:INR|Rs\.?|₹)\s*([0-9][0-9,]*(?:\.\d{1,2})?)"""),
         Regex("""(?is)total\s+amount\s+due.{0,120}?(?:INR|Rs\.?|₹)\s*(?:Dr\.?|CR\.?|:)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)"""),
         Regex("""(?is)total\s+amt\s*[:\-]?\s*(?:INR|Rs\.?|₹)\s*(?:Dr\.?|CR\.?|:)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)"""),
         Regex("""(?is)(?:total\s+amount|total\s+amt)\s*[:\-]?\s*(?:INR|Rs\.?|₹)\s*(?:Dr\.?|CR\.?|:)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)""")

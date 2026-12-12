@@ -23,7 +23,7 @@ object SenderTrustManager {
         "rblbnk", "fedbnk", "citibk", "scbank", "idbibk",
         "bankin", "cbinbk", "iobchn", "ucobnk", "psbbnk", "dcbbnk",
         "equtas", "esafbk", "jkbank", "karbnk", "kvbank", "tmbank",
-        "amexin", "onecrd", "slcebk"
+        "amexin", "onecrd", "slcebk", "hsbcin"
     )
 
     private val PSP_CODES = setOf(
@@ -58,11 +58,27 @@ object SenderTrustManager {
         RegexOption.IGNORE_CASE
     )
 
+    /** Notices that quote an amount but move no money: a bill reminder, an EMI conversion offer, a biller change. */
+    private val REJECT_NOTICE = Regex(
+        """converted\s+to\s+\d+\s*months?\s+emi|\bbiller\b|application\s+no\.?.{0,60}under\s+review|""" +
+            """\b(?:amt|amount)\.?\s+due\b|\btotal\s+due\b|\bmin(?:imum)?\.?\s*due\b""",
+        RegexOption.IGNORE_CASE
+    )
+
     private val REJECT_INFO_ONLY = Regex(
         """mini statement|statement is ready|statement has been generated|e-statement|""" +
             """available balance|available limit|credit limit""",
         RegexOption.IGNORE_CASE
     )
+
+    /**
+     * Indian bulk-SMS sender ids end in a category: -S service, -T transactional, -G government and -P promotional
+     * ("AD-HDFCBK-P"). A promotional message is an offer, never a transaction, even when it quotes an amount
+     * ("Get up to Rs. 50L", "Txn of Rs.14727 converted to EMI").
+     */
+    private val PROMOTIONAL_SENDER = Regex("""^[A-Za-z]{2}-[A-Za-z0-9]+-P$""", RegexOption.IGNORE_CASE)
+
+    fun isPromotionalSender(sender: String): Boolean = PROMOTIONAL_SENDER.matches(sender.trim())
 
     fun normalizeSender(sender: String): String =
         NON_ALNUM.replace(sender.trim().lowercase(), "")
@@ -126,6 +142,7 @@ object SenderTrustManager {
 
         if (REJECT_OTP.containsMatchIn(messageBody) ||
             REJECT_PROMO.containsMatchIn(messageBody) ||
+            REJECT_NOTICE.containsMatchIn(messageBody) ||
             REJECT_NOT_COMPLETED.containsMatchIn(messageBody)
         ) {
             return true

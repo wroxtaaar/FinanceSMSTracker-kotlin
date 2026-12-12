@@ -64,6 +64,12 @@ class SmsReceiver : BroadcastReceiver() {
                     val trustStatus = SenderTrustManager.classifySender(sender)
                     val smsHash = HashUtil.sha256(fullBody)
 
+                    // A promotional sender id (-P) only sends offers. Nothing from it is a transaction or worth a review.
+                    if (SenderTrustManager.isPromotionalSender(sender)) {
+                        SmsHandlingLog.record(context, sender, fullBody, "Ignored: promotional sender (-P)")
+                        return
+                    }
+
                     // A card-payment confirmation is a payment signal, not a
                     // generic debit/credit. Only accept it when the message
                     // explicitly says the payment was applied to a credit
