@@ -507,6 +507,16 @@ def link_info(transaction_id, currency="INR"):
         link = conn.execute("SELECT * FROM expense_links WHERE transaction_id=?", (tid,)).fetchone()
         out["handled"] = conn.execute(
             "SELECT 1 FROM expense_handled WHERE transaction_id=?", (tid,)).fetchone() is not None
+    with connection() as conn:
+        parts = [dict(p) for p in conn.execute(
+            "SELECT expense_id, description, group_id, payer_id, amount_minor FROM expense_parts"
+            " WHERE transaction_id=? ORDER BY position", (tid,))]
+    if parts:
+        allocated = sum(int(p["amount_minor"]) for p in parts)
+        out.update(split=True, linked=allocated >= int(row["amount_minor"]), allocatedMinor=allocated,
+                   amountMinor=int(row["amount_minor"]),
+                   parts=[{"expenseId": p["expense_id"], "description": p["description"] or "", "groupId": p["group_id"],
+                           "payerId": p["payer_id"], "amountMinor": int(p["amount_minor"])} for p in parts])
     if link:
         with connection() as conn:
             together = conn.execute(
@@ -533,9 +543,40 @@ def _ledger_ids_of(expenses):
     return out
 
 
+def _part_totals_of(expenses):
+    """Per transaction: how much of it the live expenses written as its parts add up to."""
+    totals = {}
+    for e in expenses:
+        if e.get("partOf"):
+            totals[str(e["partOf"])] = totals.get(str(e["partOf"]), 0) + int(e.get("amount") or 0)
+    return totals
+
+
+def _fully_split(conn, totals):
+    """Of these {transaction: allocated}, the ones whose parts cover the whole transaction."""
+    out = set()
+    ids = list(totals)
+    for start in range(0, len(ids), 500):
+        chunk = ids[start:start + 500]
+        for r in conn.execute("SELECT id, amount_minor FROM transactions WHERE id IN (%s)" % ",".join("?" * len(chunk)), chunk):
+            if totals[r["id"]] >= int(r["amount_minor"]):
+                out.add(r["id"])
+    return out
+
+
+def _local_fully_split(conn):
+    return {r["transaction_id"] for r in conn.execute(
+        "SELECT p.transaction_id FROM expense_parts p JOIN transactions t ON t.id=p.transaction_id"
+        " GROUP BY p.transaction_id HAVING SUM(p.amount_minor) >= MAX(t.amount_minor)")}
+
+
 def _refresh_remote_ledger_ids(s):
     expenses, settlements = _authed(s, lambda h: (_records(s, h, "expenses"), _records(s, h, "settlements")))
     ids = _ledger_ids_of(expenses) | _ledger_ids_of(settlements)
+    totals = _part_totals_of(expenses)
+    if totals:
+        with connection() as conn:
+            ids |= _fully_split(conn, totals)
     with _remote_lock:
         _remote.update(at=time.time(), ids=ids)
     return ids
@@ -586,6 +627,7 @@ def missing_ids(currency="INR"):
             if r["timestamp"] >= since_ms]
     with connection() as conn:
         local = {r["transaction_id"] for r in conn.execute("SELECT transaction_id FROM expense_links")}
+        local |= _local_fully_split(conn)
         handled = {r["transaction_id"] for r in conn.execute("SELECT transaction_id FROM expense_handled")}
     remote = _remote_ledger_ids(s)
     linked = local if remote is None else remote
@@ -610,6 +652,8 @@ def linked_ids(transaction_ids):
             if not row:
                 continue
             if conn.execute("SELECT 1 FROM expense_links WHERE transaction_id=? LIMIT 1", (row["id"],)).fetchone():
+                out.append(tid)
+            elif row["id"] in _local_fully_split(conn):
                 out.append(tid)
     return out
 
@@ -690,6 +734,7 @@ def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None):
                 continue
             raise
         break
+    _drop_parts(s, [r["id"] for r in rows], now_ms)  # a plain add replaces an earlier split of the same row
     with connection() as conn:  # rows leaving an older, different combination: drop that expense
         old_ids = {l["expense_id"] for l in conn.execute(
             "SELECT DISTINCT expense_id FROM expense_links WHERE transaction_id IN (%s)" % ",".join("?" * len(rows)),
@@ -735,11 +780,15 @@ def remove_expense(transaction_id, now_ms=None):
     row = _canonical_row(transaction_id)
     if not row:
         raise ExpenseError("Transaction not found")
+    now_ms = now_ms or int(datetime.now(timezone.utc).timestamp() * 1000)
+    if _drop_parts(s, [row["id"]], now_ms):
+        _remember_remote(drop=[row["id"]])
+        _refresh_in_background()
+        return {"status": "removed"}
     with connection() as conn:
         link = conn.execute("SELECT expense_id, kind FROM expense_links WHERE transaction_id=?", (row["id"],)).fetchone()
     if not link:
         return {"status": "not_linked"}
-    now_ms = now_ms or int(datetime.now(timezone.utc).timestamp() * 1000)
     coll = "settlements" if link["kind"] == "payment" else "expenses"
     _authed(s, lambda h: _upsert(s, h, {"id": link["expense_id"], "deleted": True, "updatedAt": now_ms},
                                  deleted=True, coll=coll))
@@ -750,6 +799,110 @@ def remove_expense(transaction_id, now_ms=None):
     _remember_remote(drop=gone)
     _refresh_in_background()
     return {"status": "removed"}
+
+
+def _drop_parts(s, transaction_ids, now_ms):
+    """Delete the Expense entries written as parts of these transactions and forget the parts. True if there were any."""
+    with connection() as conn:
+        found = [dict(r) for r in conn.execute(
+            "SELECT transaction_id, expense_id FROM expense_parts WHERE transaction_id IN (%s)"
+            % ",".join("?" * len(transaction_ids)), list(transaction_ids))]
+    for part in found:
+        _authed(s, lambda h, part=part: _upsert(
+            s, h, {"id": part["expense_id"], "deleted": True, "updatedAt": now_ms}, deleted=True))
+    if found:
+        with connection() as conn:
+            conn.execute("DELETE FROM expense_parts WHERE transaction_id IN (%s)" % ",".join("?" * len(transaction_ids)),
+                         list(transaction_ids))
+    return bool(found)
+
+
+def build_part_expense(tx, index, part, group, people, now_ms):
+    """One part of a split transaction as an Expense record. The id is stable per transaction and position, and the
+    record carries `partOf` instead of `ledgerIds`, so the Expense app does not mistake one part for the whole row."""
+    row = {"id": tx["id"], "timestamp": tx["timestamp"], "amount_minor": int(part["amountMinor"]),
+           "merchant_or_payee": tx["merchant_or_payee"]}
+    record = build_expense([row], part.get("description"), group, part["payerId"], people, now_ms)
+    record["id"] = "led-" + hashlib.sha1(f"{tx['id']}|part|{index}".encode()).hexdigest()[:20]
+    record.pop("ledgerId", None)
+    record["ledgerIds"] = []
+    record["partOf"] = tx["id"]
+    record["partIndex"] = index
+    return record
+
+
+def split_expense(transaction_id, parts, now_ms=None):
+    """Write one transaction to Expense as several expenses, each part with its own description, group and payer.
+    The parts may add up to less than the transaction (the rest is still to add) but never to more."""
+    s = settings()
+    row = _canonical_row(transaction_id)
+    if not row or row["status"] != "ACTIVE":
+        raise ExpenseError("Transaction not found")
+    if row["id"] not in eligible_rows(honor_other=False):
+        raise ExpenseError(_why_not_counted([row]))
+    if not parts:
+        raise ExpenseError("Add at least one part")
+    amounts = [int(p.get("amountMinor") or 0) for p in parts]
+    if any(a <= 0 for a in amounts):
+        raise ExpenseError("Every part needs an amount")
+    if sum(amounts) > int(row["amount_minor"]):
+        raise ExpenseError("The parts add up to more than the transaction")
+    now_ms = now_ms or int(datetime.now(timezone.utc).timestamp() * 1000)
+    tid = row["id"]
+    with connection() as conn:
+        plain = conn.execute("SELECT expense_id, kind FROM expense_links WHERE transaction_id=?", (tid,)).fetchone()
+        together = conn.execute("SELECT COUNT(*) c FROM expense_links WHERE expense_id=?", (plain["expense_id"],)).fetchone()["c"] if plain else 0
+    if plain and together > 1:
+        raise ExpenseError("This transaction was added together with others; remove that first, then split it")
+    records = []
+    for attempt in (0, 1):
+        groups, people_raw = _groups_people(s, force=attempt == 1)
+        people = [{"id": p["id"], "isUser": bool(p.get("isUser"))} for p in people_raw]
+        try:
+            records = []
+            for i, part in enumerate(parts):
+                gid = part.get("groupId")
+                group = next((g for g in groups if g["id"] == gid), None) if gid else None
+                if gid and group is None:
+                    raise ExpenseError("That group no longer exists in Expense")
+                group = {"id": group["id"], "name": group.get("name") or "",
+                         "members": list(group.get("members") or [])} if group else None
+                records.append((build_part_expense(row, i, part, group, people, now_ms), group))
+        except ExpenseError:
+            if attempt == 0:
+                continue
+            raise
+        break
+    with connection() as conn:
+        old_ids = {r["expense_id"] for r in conn.execute("SELECT expense_id FROM expense_parts WHERE transaction_id=?", (tid,))}
+    if plain:  # an earlier whole-transaction entry is replaced by the parts
+        _authed(s, lambda h: _upsert(s, h, {"id": plain["expense_id"], "deleted": True, "updatedAt": now_ms}, deleted=True))
+        with connection() as conn:
+            conn.execute("DELETE FROM expense_links WHERE expense_id=?", (plain["expense_id"],))
+    for part, (record, group) in zip(parts, records):
+        _count_in_splitwise_if_group_counts([row], part.get("groupId"))
+        _authed(s, lambda h, record=record: _upsert(s, h, record))
+        if record["id"] not in old_ids:
+            apply_expense_to_cache(record, group["name"] if group else "", 1)
+    for stale in old_ids - {r["id"] for r, _ in records}:
+        _authed(s, lambda h, stale=stale: _upsert(s, h, {"id": stale, "deleted": True, "updatedAt": now_ms}, deleted=True))
+    with connection() as conn:
+        conn.execute("DELETE FROM expense_parts WHERE transaction_id=?", (tid,))
+        for i, (part, (record, _g)) in enumerate(zip(parts, records)):
+            conn.execute(
+                "INSERT INTO expense_parts(transaction_id,expense_id,position,description,group_id,payer_id,amount_minor,created_at)"
+                " VALUES(?,?,?,?,?,?,?,?)",
+                (tid, record["id"], i, str(part.get("description") or ""), part.get("groupId"), part["payerId"],
+                 int(part["amountMinor"]), now_ms))
+        conn.execute("DELETE FROM expense_handled WHERE transaction_id=?", (tid,))
+    allocated = sum(amounts)
+    if allocated >= int(row["amount_minor"]):
+        _remember_remote(add=[tid])
+    else:
+        _remember_remote(drop=[tid])
+    _refresh_in_background()
+    return {"status": "ok", "parts": len(parts), "allocatedMinor": allocated,
+            "remainingMinor": int(row["amount_minor"]) - allocated}
 
 
 def mark_handled(transaction_id, handled=True, now_ms=None):
@@ -791,7 +944,10 @@ def check(currency="INR", expenses=None):
         linked_ids = set()
         for e in expense:
             linked_ids.update(e.get("ledgerIds") or ([e["ledgerId"]] if e.get("ledgerId") else []))
+        totals = _part_totals_of(expense)
         with connection() as conn:
+            if totals:
+                linked_ids |= _fully_split(conn, totals)  # a transaction whose parts cover it all is in Expense
             handled_ids = {r["transaction_id"] for r in conn.execute("SELECT transaction_id FROM expense_handled")}
         linked, handled, missing = reconcile(
             eligible_rows(currency).values(), linked_ids, handled_ids, track_from_ms(s["from"]))

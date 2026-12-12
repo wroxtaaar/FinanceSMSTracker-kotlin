@@ -10,6 +10,7 @@ from .reconcile import reconcile_all
 from .expense_check import (
     ExpenseError,
     add_expense as expense_add_expense,
+    split_expense as expense_split_expense,
     check as expense_check,
     link_info as expense_link_info,
     mark_handled as expense_mark_handled,
@@ -281,6 +282,12 @@ def summary(currency:str="INR",x_sync_token:str=Header(default="")):
 class ExpenseAddRequest(BaseModel):
     transactionIds:list[str]; description:str=""; groupId:Optional[str]=None; payerId:str
 
+class ExpensePart(BaseModel):
+    description:str=""; groupId:Optional[str]=None; payerId:str; amountMinor:int
+
+class ExpenseSplitRequest(BaseModel):
+    transactionId:str; parts:list[ExpensePart]
+
 class ExpenseLinkedRequest(BaseModel):
     ids:list[str]
 
@@ -337,6 +344,12 @@ def expense_link_api(transactionId:str,x_sync_token:str=Header(default="")):
 def expense_add_api(payload:ExpenseAddRequest,x_sync_token:str=Header(default="")):
     require_token(x_sync_token)
     return _expense_call(expense_add_expense,payload.transactionIds,payload.description,payload.groupId,payload.payerId)
+
+@app.post("/api/v1/expense/split")
+def expense_split_api(payload:ExpenseSplitRequest,x_sync_token:str=Header(default="")):
+    """One transaction written to Expense as several expenses (parts), each with its own group, payer and amount."""
+    require_token(x_sync_token)
+    return _expense_call(expense_split_expense,payload.transactionId,[p.model_dump() for p in payload.parts])
 
 @app.post("/api/v1/splits/remove")  # old name, kept for the previous app build
 @app.post("/api/v1/expense/remove")

@@ -157,3 +157,66 @@ def test_old_splits_tables_are_carried_over(tmp_path, monkeypatch):
         assert conn.execute("SELECT 1 FROM expense_handled WHERE transaction_id='t2'").fetchone() is not None
         names = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "splits_links" not in names and "splits_handled" not in names
+
+
+def test_one_transaction_can_be_split_into_parts_in_different_groups(tmp_path, monkeypatch):
+    from app.ledger.splitwise import _ledger_splitwise_entries
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "split.db"))
+    db.init_db()
+    _configure(monkeypatch)
+    L.set_balance("axis", "Axis", "INR", "BANK_ACCOUNT", "AXIS", "1111", 1_000_000)
+    L.set_manual_splitwise_total("INR", 0)
+    L.sync_transaction(sms_debit(ts=NOON, amount=30_000, id="sms:a"))
+    L.rebuild_manual_splitwise_total()
+
+    store = {}
+    monkeypatch.setattr(S, "_login", lambda s: {})
+    monkeypatch.setattr(S, "_records", lambda s, h, coll: (
+        [{"id": "g1", "name": "Ghar", "members": [ME, DAD]}, {"id": "gp", "name": "Personal", "members": [ME]}] if coll == "groups"
+        else [{"id": ME, "name": "Me", "isUser": True}, {"id": DAD, "name": "Dad", "isUser": True}] if coll == "people"
+        else [{**r, "id": r["id"]} for r in store.values() if not r.get("deleted")]))
+    monkeypatch.setattr(S, "_upsert", lambda s, h, rec, deleted=False, coll="expenses": store.__setitem__(rec["id"], {**rec, "deleted": deleted}))
+
+    def counted():
+        with db.connection() as conn:
+            return {r["id"]: d for r, d in _ledger_splitwise_entries(conn, "INR")}.get("sms:a")
+
+    # a first part only: the transaction still shows as missing, and counts in full
+    out = S.split_expense("sms:a", [{"description": "for dad", "groupId": "g1", "payerId": ME, "amountMinor": 12_000}])
+    assert out["allocatedMinor"] == 12_000 and out["remainingMinor"] == 18_000
+    assert [m["id"] for m in S.check()["missing"]] == ["sms:a"]
+    link = S.link_info("sms:a")
+    assert link["split"] and link["linked"] is False and link["allocatedMinor"] == 12_000
+
+    # the rest goes to Personal: fully allocated, and the Personal part leaves Splitwise
+    S.split_expense("sms:a", [
+        {"description": "for dad", "groupId": "g1", "payerId": ME, "amountMinor": 12_000},
+        {"description": "mine", "groupId": "gp", "payerId": ME, "amountMinor": 18_000},
+    ])
+    assert S.check()["missing"] == [] and S.link_info("sms:a")["linked"] is True
+    assert S.linked_ids(["sms:a"]) == ["sms:a"]
+    live = [r for r in store.values() if not r.get("deleted")]
+    assert sorted(r["amount"] for r in live) == [12_000, 18_000]
+    assert all(r["ledgerIds"] == [] and r["partOf"] == "sms:a" for r in live)
+    assert counted() == 12_000
+
+    # a part removed inside Expense brings the dot back (the remote copy is the proof)
+    S._refresh_remote_ledger_ids(S.settings())
+    mine = next(r for r in live if r["amount"] == 18_000)
+    store[mine["id"]]["deleted"] = True
+    S._refresh_remote_ledger_ids(S.settings())
+    assert [m["id"] for m in S.check()["missing"]] == ["sms:a"]
+
+    # parts can never add up to more than the transaction
+    try:
+        S.split_expense("sms:a", [{"groupId": "g1", "payerId": ME, "amountMinor": 20_000},
+                                  {"groupId": "g1", "payerId": ME, "amountMinor": 10_001}])
+        assert False, "should have been refused"
+    except S.ExpenseError as e:
+        assert "more than" in str(e)
+
+    # undo deletes every part
+    S.split_expense("sms:a", [{"groupId": "g1", "payerId": ME, "amountMinor": 30_000}])
+    assert S.remove_expense("sms:a")["status"] == "removed"
+    assert [r for r in store.values() if not r.get("deleted")] == []
+    assert S.link_info("sms:a")["linked"] is False

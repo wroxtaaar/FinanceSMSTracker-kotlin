@@ -163,6 +163,14 @@ def _ledger_splitwise_entries(conn, cur, honor_other=True, honor_salary=True, le
         left_out_rows = {str(r["transaction_id"]) for r in conn.execute(
             f"SELECT transaction_id FROM expense_links WHERE group_id IN ({marks})", sorted(left_out))}
 
+    # A transaction split into parts counts per part: the parts in a left-out group come off its contribution.
+    left_out_part_minor = {}
+    if left_out:
+        marks = ",".join("?" * len(left_out))
+        left_out_part_minor = {str(r["transaction_id"]): int(r["total"]) for r in conn.execute(
+            f"SELECT transaction_id, SUM(amount_minor) total FROM expense_parts WHERE group_id IN ({marks})"
+            " GROUP BY transaction_id", sorted(left_out))}
+
     loans = list_loans(conn, cur)
     for row in rows:
         if str(row["id"]) in transfer_leg_ids:
@@ -176,7 +184,7 @@ def _ledger_splitwise_entries(conn, cur, honor_other=True, honor_salary=True, le
         category = row["category"]
         if not honor_other and str(category or "").strip().upper() == "OTHER":
             category = None
-        yield row, splitwise_delta(
+        delta = splitwise_delta(
             row["account_type"],
             row["type"],
             row["amount_minor"],
@@ -185,6 +193,10 @@ def _ledger_splitwise_entries(conn, cur, honor_other=True, honor_salary=True, le
             exclude_cashback=honor_cashback,
             salary_share_minor=row["splitwise_amount_minor"] if honor_salary else None,
         )
+        left_out_part = left_out_part_minor.get(str(row["id"]), 0)
+        if left_out_part and delta > 0:
+            delta = max(delta - left_out_part, 0)
+        yield row, delta
 
 
 def _ledger_splitwise_total(conn, cur, **options):

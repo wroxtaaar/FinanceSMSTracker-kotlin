@@ -36,6 +36,12 @@ CREATE TABLE IF NOT EXISTS expense_links (
   group_id TEXT, payer_id TEXT, amount_minor INTEGER NOT NULL, created_at INTEGER NOT NULL,
   kind TEXT NOT NULL DEFAULT 'expense'
 );
+-- One bank transaction written to Expense as several expenses ("split"): a part per Expense entry, each with its own group.
+CREATE TABLE IF NOT EXISTS expense_parts (
+  transaction_id TEXT NOT NULL, expense_id TEXT NOT NULL, position INTEGER NOT NULL, description TEXT,
+  group_id TEXT, payer_id TEXT, amount_minor INTEGER NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY (transaction_id, expense_id)
+);
 CREATE TABLE IF NOT EXISTS expense_balance_cache (
   id INTEGER PRIMARY KEY CHECK (id = 1), payload TEXT NOT NULL, updated_at INTEGER NOT NULL
 );
