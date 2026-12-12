@@ -790,9 +790,20 @@ def remove_expense(transaction_id, now_ms=None):
         _refresh_in_background()
         return {"status": "removed"}
     with connection() as conn:
-        link = conn.execute("SELECT expense_id, kind FROM expense_links WHERE transaction_id=?", (row["id"],)).fetchone()
+        link = conn.execute("SELECT * FROM expense_links WHERE transaction_id=?", (row["id"],)).fetchone()
+        others = [x["transaction_id"] for x in conn.execute(
+            "SELECT transaction_id FROM expense_links WHERE expense_id=? AND transaction_id<>?",
+            (link["expense_id"], row["id"]))] if link else []
     if not link:
         return {"status": "not_linked"}
+    if others:
+        # Added together with other rows: only this row leaves. The expense is rewritten for the rest, never deleted.
+        add_expense(others, link["description"], link["group_id"], link["payer_id"], now_ms,
+                    borrowed=link["kind"] == "borrowed")
+        with connection() as conn:
+            conn.execute("DELETE FROM expense_links WHERE transaction_id=?", (row["id"],))
+        _remember_remote(drop=[row["id"]])
+        return {"status": "removed"}
     coll = "settlements" if link["kind"] == "payment" else "expenses"
     _authed(s, lambda h: _upsert(s, h, {"id": link["expense_id"], "deleted": True, "updatedAt": now_ms},
                                  deleted=True, coll=coll))

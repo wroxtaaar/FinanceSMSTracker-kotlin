@@ -104,10 +104,17 @@ def test_add_then_check_end_to_end_with_a_fake_expense(tmp_path, monkeypatch):
     store[expense["id"]]["deleted"] = True
     assert [m["id"] for m in S.check()["missing"]] == ["sms:1", "sms:0"]
 
-    # undo from the app deletes the Expense expense and unlinks every row
+    # undo of one row of a combined expense only takes that row out; the others stay written to Expense
     S.add_expense(["sms:0", "sms:1"], "chai", "g1", ME)
     assert S.remove_expense("sms:0")["status"] == "removed"
+    assert S.link_info("sms:0")["linked"] is False
+    assert S.link_info("sms:1")["linked"] is True
+    live = [r for r in store.values() if not r.get("deleted")]
+    assert len(live) == 1 and live[0]["ledgerIds"] == ["sms:1"]
+    # the last row leaving deletes the expense
+    assert S.remove_expense("sms:1")["status"] == "removed"
     assert S.link_info("sms:1")["linked"] is False
+    assert not [r for r in store.values() if not r.get("deleted")]
 
 
 def test_credits_and_unknown_rows_cannot_be_added(tmp_path, monkeypatch):
