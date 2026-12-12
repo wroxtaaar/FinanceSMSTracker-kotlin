@@ -101,8 +101,9 @@ def _login(s, force=False):
     headers = {"apikey": s["key"], "Authorization": f"Bearer {login['access_token']}",
                "Content-Type": "application/json"}
     lifetime = int(login.get("expires_in") or 3600) if isinstance(login, dict) else 3600
+    user = (login.get("user") or {}).get("id") if isinstance(login, dict) else None
     with _auth_lock:
-        _auth.update(who=who, headers=headers, until=time.time() + max(60, lifetime - 300))
+        _auth.update(who=who, headers=headers, until=time.time() + max(60, lifetime - 300), user=user)
     return headers
 
 
@@ -453,6 +454,44 @@ def _upsert(s, headers, record, deleted=False, coll="expenses"):
           {**headers, "Prefer": "resolution=merge-duplicates,return=minimal"}, json.dumps(body).encode())
 
 
+# ---- the Expense app's Activity tab: a change made from the finance app shows up there, with Undo -------------
+_ACTIVITY_SKIP = {"id", "createdAt", "updatedAt", "deleted", "ledgerIds", "ledgerId", "partOf", "partIndex"}
+_ACTIVITY_SHOWN = ("description", "amount", "date", "payer")
+
+
+def _fetch_record(s, coll, record_id):
+    """The record as it is now in Expense (None if there is none or it cannot be read)."""
+    try:
+        query = urllib.parse.urlencode({"select": "data,deleted", "coll": f"eq.{coll}", "id": f"eq.{record_id}"})
+        rows = _authed(s, lambda h: _http("GET", f"{s['url']}/rest/v1/records?{query}", h)) or []
+        if rows and not rows[0].get("deleted") and not (rows[0].get("data") or {}).get("deleted"):
+            return {**rows[0]["data"], "id": record_id}
+    except Exception:
+        pass
+    return None
+
+
+def _log_activity(s, kind, coll, before, now_ms, after=None):
+    """One Activity entry ("edited" / "deleted") in the format the Expense app writes itself. Never breaks the caller."""
+    try:
+        note = []
+        if kind == "edit":
+            norm = lambda v: "" if v in (None, "") else json.dumps(v, sort_keys=True)
+            diff = [k for k in (set(before) | set(after)) - _ACTIVITY_SKIP if norm(before.get(k)) != norm(after.get(k))]
+            if not diff:
+                return
+            note = [{"f": k, "from": before.get(k), "to": after.get(k)} for k in _ACTIVITY_SHOWN if k in diff]
+            if len(note) != len(diff):
+                note.append({"f": "other"})
+        by = _auth.get("user") or before.get("createdBy") or before.get("payer") or ""
+        entry = {"id": "act-" + hashlib.sha1(f"{coll}|{before.get('id')}|{kind}|{now_ms}".encode()).hexdigest()[:20],
+                 "kind": kind, "by": by, "at": now_ms, "note": note, "undone": False, "deleted": False,
+                 "createdAt": now_ms, "updatedAt": now_ms, "items": [{"coll": coll, "rec": before}]}
+        _authed(s, lambda h: _upsert(s, h, entry, coll="activity"))
+    except Exception:
+        pass
+
+
 def eligible_rows(currency="INR", honor_other=True):
     """Canonical ledger rows that raise Splitwise (a debit that is not an own-account transfer)."""
     with connection() as conn:
@@ -747,7 +786,10 @@ def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None, b
         replaced = conn.execute("SELECT 1 FROM expense_links WHERE expense_id=? LIMIT 1", (record["id"],)).fetchone()
     _count_in_splitwise_if_group_counts(rows, group_id)
     coll = "settlements" if kind == "payment" else "expenses"
+    before = _fetch_record(s, coll, record["id"]) if replaced else None
     _authed(s, lambda h: _upsert(s, h, record, coll=coll))
+    if before:
+        _log_activity(s, "edit", coll, before, now_ms, after=record)
     if kind == "expense" and not old_ids and not replaced:  # a brand-new expense: show it in the local copy straight away
         apply_expense_to_cache(record, group["name"] if group else "", 1)
     else:
@@ -758,6 +800,9 @@ def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None, b
             list(old_ids) or [""])}
     for old in old_ids:
         old_coll = "settlements" if old_kind.get(old) == "payment" else "expenses"
+        gone_record = _fetch_record(s, old_coll, old)
+        if gone_record:
+            _log_activity(s, "delete", old_coll, gone_record, now_ms)
         _authed(s, lambda h, old=old, c=old_coll: _upsert(
             s, h, {"id": old, "deleted": True, "updatedAt": now_ms}, deleted=True, coll=c))
     with connection() as conn:
@@ -805,6 +850,9 @@ def remove_expense(transaction_id, now_ms=None):
         _remember_remote(drop=[row["id"]])
         return {"status": "removed"}
     coll = "settlements" if link["kind"] == "payment" else "expenses"
+    gone_record = _fetch_record(s, coll, link["expense_id"])
+    if gone_record:
+        _log_activity(s, "delete", coll, gone_record, now_ms)
     _authed(s, lambda h: _upsert(s, h, {"id": link["expense_id"], "deleted": True, "updatedAt": now_ms},
                                  deleted=True, coll=coll))
     with connection() as conn:
@@ -823,6 +871,9 @@ def _drop_parts(s, transaction_ids, now_ms):
             "SELECT transaction_id, expense_id FROM expense_parts WHERE transaction_id IN (%s)"
             % ",".join("?" * len(transaction_ids)), list(transaction_ids))]
     for part in found:
+        gone_record = _fetch_record(s, "expenses", part["expense_id"])
+        if gone_record:
+            _log_activity(s, "delete", "expenses", gone_record, now_ms)
         _authed(s, lambda h, part=part: _upsert(
             s, h, {"id": part["expense_id"], "deleted": True, "updatedAt": now_ms}, deleted=True))
     if found:

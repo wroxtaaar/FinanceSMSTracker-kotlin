@@ -232,3 +232,34 @@ def test_one_transaction_can_be_split_into_parts_in_different_groups(tmp_path, m
 def test_borrowed_money_is_an_expense_the_other_person_paid_and_i_owe_in_full():
     rec = S.build_expense([tx("a", NOON, 6_000_000, "Papa")], "Salary", {"id": "g1", "members": [ME, DAD]}, DAD, [], 5)
     assert rec["payer"] == DAD and rec["splits"] == {ME: 6_000_000}
+
+
+def test_changes_made_from_the_finance_app_show_up_in_the_expense_activity(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "activity.db"))
+    db.init_db()
+    _configure(monkeypatch)
+    L.set_balance("axis", "Axis", "INR", "BANK_ACCOUNT", "AXIS", "1111", 1_000_000)
+    L.set_manual_splitwise_total("INR", 0)
+    L.sync_transaction(sms_debit(ts=NOON, amount=5_000, id="sms:a"))
+
+    store = {}
+    monkeypatch.setattr(S, "_login", lambda s: {})
+    monkeypatch.setattr(S, "_records", lambda s, h, coll: (
+        [{"id": "g1", "name": "Ghar", "members": [ME, DAD]}] if coll == "groups"
+        else [{"id": ME, "name": "Me", "isUser": True}, {"id": DAD, "name": "Dad", "isUser": True}] if coll == "people"
+        else []))
+    monkeypatch.setattr(S, "_upsert", lambda s, h, rec, deleted=False, coll="expenses": store.__setitem__((coll, rec["id"]), rec))
+    monkeypatch.setattr(S, "_fetch_record", lambda s, coll, rid: dict(store[(coll, rid)]) if (coll, rid) in store and not store[(coll, rid)].get("deleted") else None)
+
+    S.add_expense(["sms:a"], "chai", "g1", ME)
+    S.add_expense(["sms:a"], "chai and samosa", "g1", ME)  # an edit
+    entries = [r for (c, _), r in store.items() if c == "activity"]
+    assert [e["kind"] for e in entries] == ["edit"]
+    assert entries[0]["note"] == [{"f": "description", "from": "chai", "to": "chai and samosa"}]
+    assert entries[0]["items"][0]["coll"] == "expenses" and entries[0]["undone"] is False
+
+    S.remove_expense("sms:a")
+    kinds = sorted(r["kind"] for (c, _), r in store.items() if c == "activity")
+    assert kinds == ["delete", "edit"]
+    deleted = next(r for (c, _), r in store.items() if c == "activity" and r["kind"] == "delete")
+    assert deleted["items"][0]["rec"]["description"] == "chai and samosa"
