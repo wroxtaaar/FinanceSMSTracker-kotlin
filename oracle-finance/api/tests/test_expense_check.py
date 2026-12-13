@@ -292,3 +292,45 @@ def test_equal_payments_pair_one_to_one_by_time():
     ]
     # The second debit has no credit yet, so it is still one to add.
     assert S.own_card_payment_pairs(rows) == {"d1", "c1"}
+
+
+def test_equal_payments_close_together_are_left_for_the_user_to_pair():
+    rows = [
+        _row("d1", NOON, 1_000_000, "BANK_ACCOUNT", 1_000_000, "x"),
+        _row("d2", NOON + 60_000, 1_000_000, "BANK_ACCOUNT", 1_000_000, "x"),
+        _row("c1", NOON + 90_000, 1_000_000, "CREDIT_CARD", -1_000_000, "Credit Card Bill Payment"),
+    ]
+    assert S.own_card_payment_pairs(rows) == set()  # either debit could be the one
+
+
+def test_a_pair_made_by_hand_always_counts_and_frees_the_rest_for_the_automatic_match():
+    rows = [
+        _row("d1", NOON, 1_000_000, "BANK_ACCOUNT", 1_000_000, "x"),
+        _row("d2", NOON + 60_000, 1_000_000, "BANK_ACCOUNT", 1_000_000, "x"),
+        _row("c1", NOON + 90_000, 1_000_000, "CREDIT_CARD", -1_000_000, "Credit Card Bill Payment"),
+        _row("c2", NOON + 7_200_000, 1_000_000, "CREDIT_CARD", -1_000_000, "Credit Card Bill Payment"),
+    ]
+    assert S.own_card_payment_pairs(rows, [("d1", "c1")]) == {"d1", "c1"}
+
+
+def test_pairing_by_hand_is_stored_checked_and_undone():
+    import pytest
+    from app.ledger import sync_transaction
+    from tests.test_self_transfer import Tx
+
+    sync_transaction(Tx(id="sms:bank", amountMinor=500_000, type="DEBIT", bank="AXIS", accountLast4="3370",
+                        reference=None, timestamp=NOON))
+    sync_transaction(Tx(id="sms:other", amountMinor=400_000, type="CREDIT", bank="AXIS", accountLast4="1175",
+                        reference=None, timestamp=NOON))
+    # the card side must be on a card and equal in amount
+    with pytest.raises(S.ExpenseError):
+        S.pair_card_payment("sms:bank", "sms:other")
+    with pytest.raises(S.ExpenseError):
+        S.pair_card_payment("sms:bank", "nope")
+    from app.db import connection
+    with connection() as conn:
+        conn.execute("UPDATE transactions SET account_type='CREDIT_CARD', amount_minor=500000 WHERE id='sms:other'")
+    S.pair_card_payment("sms:bank", "sms:other")
+    assert S.card_payment_pairs()["pairs"] == [{"debitId": "sms:bank", "creditId": "sms:other"}]
+    S.unpair_card_payment("sms:other")
+    assert S.card_payment_pairs()["pairs"] == []

@@ -13,6 +13,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import com.example.financesmstracker.data.Transaction
+import com.example.financesmstracker.integration.CardPaymentPairLogic
 import com.example.financesmstracker.integration.FinanceSyncBridge
 import com.example.financesmstracker.integration.FinanceSyncClient
 import com.example.financesmstracker.integration.OracleIds
@@ -74,12 +75,64 @@ internal fun MainActivity.setupExpenseSelection() {
         }.start()
     }
 
+    // A bank debit and a card credit of the same amount can be told to belong together (the card bill paid from
+    // that account), so neither is asked for in Expense. Handy when equal payments fall close together.
+    val pairButton = findViewById<Button>(R.id.selectionPairCardPayment)
+    var pairAlready = false
+    fun refreshPairButton() {
+        val pair = CardPaymentPairLogic.candidate(adapter.selectedTransactions())
+        pairButton.visibility = if (pair != null) View.VISIBLE else View.GONE
+        if (pair == null) return
+        pairButton.text = CardPaymentPairLogic.buttonText(pairAlready)
+        val debitId = oracleIdOf(pair.first)
+        val creditId = oracleIdOf(pair.second)
+        Thread {
+            FinanceSyncClient(this).fetchCardPairs().onSuccess { pairs ->
+                val now = (debitId to creditId) in pairs
+                runOnUiThread {
+                    val still = CardPaymentPairLogic.candidate(adapter.selectedTransactions())
+                    if (still != null && oracleIdOf(still.first) == debitId && oracleIdOf(still.second) == creditId) {
+                        pairAlready = now
+                        pairButton.text = CardPaymentPairLogic.buttonText(now)
+                    }
+                }
+            }
+        }.start()
+    }
+    pairButton.setOnClickListener {
+        val pair = CardPaymentPairLogic.candidate(adapter.selectedTransactions()) ?: return@setOnClickListener
+        val debitId = oracleIdOf(pair.first)
+        val creditId = oracleIdOf(pair.second)
+        val unpair = pairAlready
+        pairButton.isEnabled = false
+        Thread {
+            val result = if (unpair) FinanceSyncClient(this).unpairCardPayment(creditId)
+            else FinanceSyncClient(this).pairCardPayment(debitId, creditId)
+            runOnUiThread {
+                pairButton.isEnabled = true
+                result.onSuccess {
+                    adapter.clearSelection()
+                    refreshExpenseMissing()
+                    Toast.makeText(
+                        this,
+                        if (unpair) "Unpaired" else "Paired: neither is asked for in Expense",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }.onFailure {
+                    Toast.makeText(this, friendlyExpenseError(it), Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
     adapter.onSelectionChanged = { n ->
         backCallback.isEnabled = n > 0
         bar.visibility = if (n > 0) View.VISIBLE else View.GONE
         val total = adapter.selectedTransactions().sumOf { it.amountPaise.toLong() }
         count.text = "$n selected · ${rupees(total)}"
         if (n > 0) refreshAddLabel()
+        pairAlready = false
+        refreshPairButton()
     }
     findViewById<Button>(R.id.selectionAddToExpense).setOnClickListener {
         val chosen = adapter.selectedTransactions()

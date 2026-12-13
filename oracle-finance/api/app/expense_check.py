@@ -655,30 +655,71 @@ def _remember_remote(add=(), drop=()):
 _CARD_PAYMENT_PAIR_MS = 30 * 60 * 1000
 
 
-def own_card_payment_pairs(rows):
-    """Ids of bank debits and the card "bill payment" credits they paid, matched one to one.
+def own_card_payment_pairs(rows, manual=()):
+    """Ids of bank debits and the card "bill payment" credits they paid.
 
     Paying your own card from your bank is money moving between your own accounts: the debit raises Splitwise,
     the card credit lowers it, and neither is something to put in Expense. A card credit with no such debit
     behind it (a bill someone else paid) is not paired, so it still shows as one to add.
+
+    `manual` are pairs the user made: they always count, and their rows are never offered to the automatic match.
+    The automatic match only pairs when it is unambiguous: equal payments close together could belong either way,
+    and then the user pairs them by hand.
     """
-    debits = sorted((r for r in rows if r["accountType"] == "BANK_ACCOUNT" and r["deltaMinor"] > 0),
-                    key=lambda r: r["timestamp"])
+    manual_ids = {i for pair in manual for i in pair}
+    debits = [r for r in rows if r["accountType"] == "BANK_ACCOUNT" and r["deltaMinor"] > 0
+              and r["id"] not in manual_ids]
     credits = [r for r in rows if r["accountType"] == "CREDIT_CARD" and r["deltaMinor"] < 0
-               and "bill payment" in str(r.get("description") or "").lower()]
-    paired, used = set(), set()
+               and "bill payment" in str(r.get("description") or "").lower() and r["id"] not in manual_ids]
+
+    def near(debit, credit):
+        return (credit["amountMinor"] == debit["amountMinor"]
+                and abs(credit["timestamp"] - debit["timestamp"]) <= _CARD_PAYMENT_PAIR_MS)
+
+    paired = set(manual_ids)
     for debit in debits:
-        best = None
-        for credit in credits:
-            if credit["id"] in used or credit["amountMinor"] != debit["amountMinor"]:
-                continue
-            gap = abs(credit["timestamp"] - debit["timestamp"])
-            if gap <= _CARD_PAYMENT_PAIR_MS and (best is None or gap < best[0]):
-                best = (gap, credit)
-        if best:
-            used.add(best[1]["id"])
-            paired |= {debit["id"], best[1]["id"]}
+        credit_options = [c for c in credits if near(debit, c)]
+        if len(credit_options) != 1:
+            continue
+        credit = credit_options[0]
+        if len([d for d in debits if near(d, credit)]) == 1:
+            paired |= {debit["id"], credit["id"]}
     return paired
+
+
+def _manual_pairs(conn):
+    return [(r["debit_id"], r["credit_id"]) for r in conn.execute("SELECT debit_id, credit_id FROM card_payment_pairs")]
+
+
+def card_payment_pairs():
+    with connection() as conn:
+        return {"pairs": [{"debitId": d, "creditId": c} for d, c in _manual_pairs(conn)]}
+
+
+def pair_card_payment(debit_id, credit_id, now_ms=None):
+    """The user says this bank debit and this card credit are one payment (the card bill paid from that account)."""
+    debit, credit = _canonical_row(debit_id), _canonical_row(credit_id)
+    if not debit or not credit:
+        raise ExpenseError("Transaction not found")
+    if debit["type"] != "DEBIT" or debit["account_type"] != "BANK_ACCOUNT":
+        raise ExpenseError("Pick one bank debit")
+    if credit["type"] != "CREDIT" or credit["account_type"] != "CREDIT_CARD":
+        raise ExpenseError("Pick one credit on a card")
+    if int(debit["amount_minor"]) != int(credit["amount_minor"]) or debit["currency"] != credit["currency"]:
+        raise ExpenseError("The debit and the card credit must be the same amount")
+    with connection() as conn:
+        conn.execute("DELETE FROM card_payment_pairs WHERE debit_id=? OR credit_id=?", (debit["id"], credit["id"]))
+        conn.execute("INSERT INTO card_payment_pairs(debit_id,credit_id,created_at) VALUES(?,?,?)",
+                     (debit["id"], credit["id"], now_ms or int(datetime.now(timezone.utc).timestamp() * 1000)))
+    return {"status": "ok", "debitId": debit["id"], "creditId": credit["id"]}
+
+
+def unpair_card_payment(transaction_id):
+    row = _canonical_row(transaction_id)
+    tid = row["id"] if row else transaction_id
+    with connection() as conn:
+        conn.execute("DELETE FROM card_payment_pairs WHERE debit_id=? OR credit_id=?", (tid, tid))
+    return {"status": "ok"}
 
 
 def missing_ids(currency="INR"):
@@ -699,7 +740,8 @@ def missing_ids(currency="INR"):
         handled = {r["transaction_id"] for r in conn.execute("SELECT transaction_id FROM expense_handled")}
     remote = _remote_ledger_ids(s)
     linked = local if remote is None else remote
-    own_payments = own_card_payment_pairs(rows)
+    with connection() as conn:
+        own_payments = own_card_payment_pairs(rows, _manual_pairs(conn))
     missing = [r["id"] for r in rows
                if r["id"] not in handled and r["id"] not in linked and r["id"] not in own_payments]
     aliases = []
@@ -1046,6 +1088,7 @@ def check(currency="INR", expenses=None):
             if totals:
                 linked_ids |= _fully_split(conn, totals)  # a transaction whose parts cover it all is in Expense
             handled_ids = {r["transaction_id"] for r in conn.execute("SELECT transaction_id FROM expense_handled")}
+            handled_ids |= {i for pair in _manual_pairs(conn) for i in pair}
         linked, handled, missing = reconcile(
             eligible_rows(currency).values(), linked_ids, handled_ids, track_from_ms(s["from"]))
     except Exception as e:  # a down or misconfigured Expense must never break the audit

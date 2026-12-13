@@ -51,6 +51,9 @@ CREATE TABLE IF NOT EXISTS expense_group_prefs (
 CREATE TABLE IF NOT EXISTS expense_handled (
   transaction_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS card_payment_pairs (
+  debit_id TEXT PRIMARY KEY, credit_id TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS manual_splitwise_total (
   currency TEXT PRIMARY KEY, amount_minor INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL
 );

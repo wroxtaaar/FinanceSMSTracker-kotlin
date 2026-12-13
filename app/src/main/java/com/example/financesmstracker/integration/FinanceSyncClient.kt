@@ -246,6 +246,26 @@ class FinanceSyncClient(
         return post("/api/v1/expense/split", JSONObject().put("transactionId", transactionId).put("parts", array).toString())
     }
 
+    /** The user says this bank debit and this card credit are one payment of the card bill. */
+    fun pairCardPayment(debitId: String, creditId: String): Result<String> =
+        post("/api/v1/expense/card-pair", JSONObject().put("debitId", debitId).put("creditId", creditId).toString())
+
+    fun unpairCardPayment(transactionId: String): Result<String> =
+        post("/api/v1/expense/card-unpair", JSONObject().put("transactionId", transactionId).toString())
+
+    /** Pairs the user made by hand, as (debit id, credit id). */
+    fun fetchCardPairs(): Result<Set<Pair<String, String>>> {
+        if (baseUrl.isBlank()) return Result.failure(IllegalStateException("Oracle URL is not configured"))
+        if (token.isBlank()) return Result.failure(IllegalStateException("Oracle sync token is not configured"))
+        return get("/api/v1/expense/card-pairs").map { raw ->
+            val array = JSONObject(raw).optJSONArray("pairs")
+            (0 until (array?.length() ?: 0)).map {
+                val o = array!!.getJSONObject(it)
+                o.getString("debitId") to o.getString("creditId")
+            }.toSet()
+        }
+    }
+
     fun removeFromExpense(transactionId: String): Result<String> =
         post("/api/v1/expense/remove", JSONObject().put("transactionId", transactionId).toString())
 

@@ -14,6 +14,9 @@ from .expense_check import (
     check as expense_check,
     link_info as expense_link_info,
     mark_handled as expense_mark_handled,
+    pair_card_payment as expense_pair_card_payment,
+    unpair_card_payment as expense_unpair_card_payment,
+    card_payment_pairs as expense_card_payment_pairs,
     options as expense_options,
     cached_balances as expense_balances,
     set_group_counted as expense_set_group_counted,
@@ -294,6 +297,9 @@ class ExpenseLinkedRequest(BaseModel):
 class ExpenseGroupCountedRequest(BaseModel):
     groupId:str; counted:bool
 
+class CardPairRequest(BaseModel):
+    debitId:str; creditId:str
+
 class ExpenseRefRequest(BaseModel):
     transactionId:str; handled:bool=True
 
@@ -360,6 +366,19 @@ def expense_remove_api(payload:ExpenseRefRequest,x_sync_token:str=Header(default
 @app.post("/api/v1/expense/handled")
 def expense_handled_api(payload:ExpenseRefRequest,x_sync_token:str=Header(default="")):
     require_token(x_sync_token); return _expense_call(expense_mark_handled,payload.transactionId,payload.handled)
+
+@app.post("/api/v1/expense/card-pair")
+def expense_card_pair_api(payload:CardPairRequest,x_sync_token:str=Header(default="")):
+    """The user says this bank debit and this card credit are one payment of the card bill."""
+    require_token(x_sync_token); return _expense_call(expense_pair_card_payment,payload.debitId,payload.creditId)
+
+@app.post("/api/v1/expense/card-unpair")
+def expense_card_unpair_api(payload:ExpenseRefRequest,x_sync_token:str=Header(default="")):
+    require_token(x_sync_token); return _expense_call(expense_unpair_card_payment,payload.transactionId)
+
+@app.get("/api/v1/expense/card-pairs")
+def expense_card_pairs_api(x_sync_token:str=Header(default="")):
+    require_token(x_sync_token); return expense_card_payment_pairs()
 
 @app.get("/api/v1/splits/check")  # old name, kept for the previous app build
 @app.get("/api/v1/expense/check")
