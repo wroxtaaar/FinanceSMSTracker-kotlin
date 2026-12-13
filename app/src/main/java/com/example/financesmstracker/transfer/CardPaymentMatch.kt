@@ -14,6 +14,10 @@ object CardPaymentMatch {
     const val MANUAL_PREFIX = "manual-card-payment:"
     const val WINDOW_MS = 3L * 24 * 60 * 60 * 1000
 
+    /** A credit made from a card's own confirmation message is one payment; only a copy of that same message is the same one. */
+    const val CONFIRMATION_PREFIX = "card-bill-payment:"
+    const val SAME_MESSAGE_WINDOW_MS = 10L * 60 * 1000
+
     /** An existing credit on the same card, same amount, within three days. */
     fun findExisting(
         candidates: List<Transaction>,
@@ -21,8 +25,10 @@ object CardPaymentMatch {
         last4: String?,
         aroundMs: Long,
         onlyManual: Boolean = false,
-        bank: String? = null
-    ): Transaction? = findAll(candidates, amountPaise, last4, aroundMs, onlyManual, bank).firstOrNull()
+        bank: String? = null,
+        confirmationsAreOnePayment: Boolean = false
+    ): Transaction? =
+        findAll(candidates, amountPaise, last4, aroundMs, onlyManual, bank, confirmationsAreOnePayment).firstOrNull()
 
     /** Every such credit; several equal part payments are normal, so callers may need the count. */
     fun findAll(
@@ -31,7 +37,12 @@ object CardPaymentMatch {
         last4: String?,
         aroundMs: Long,
         onlyManual: Boolean = false,
-        bank: String? = null
+        bank: String? = null,
+        /**
+         * True when the caller holds a card's own confirmation message: an existing credit made from such a message
+         * is the same payment only if it is that same message (seconds apart), not an equal payment days apart.
+         */
+        confirmationsAreOnePayment: Boolean = false
     ): List<Transaction> {
         val digits = last4?.trim().orEmpty()
         val issuer = bank?.trim().orEmpty()
@@ -43,7 +54,9 @@ object CardPaymentMatch {
                 it.amountPaise == amountPaise &&
                 (if (digits.isNotEmpty()) it.accountLastFour?.trim() == digits
                 else it.bank?.trim().equals(issuer, ignoreCase = true)) &&
-                abs(it.timestamp - aroundMs) <= WINDOW_MS &&
+                abs(it.timestamp - aroundMs) <=
+                (if (confirmationsAreOnePayment && it.smsHash.startsWith(CONFIRMATION_PREFIX)) SAME_MESSAGE_WINDOW_MS
+                else WINDOW_MS) &&
                 (!onlyManual || it.smsHash.startsWith(MANUAL_PREFIX))
         }
     }

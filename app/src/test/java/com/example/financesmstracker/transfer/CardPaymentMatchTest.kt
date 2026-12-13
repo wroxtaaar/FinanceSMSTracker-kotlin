@@ -47,4 +47,16 @@ class CardPaymentMatchTest {
         assertNull(CardPaymentMatch.findExisting(listOf(issuer), 100_000, null, t0, bank = "SBI"))
         assertNull(CardPaymentMatch.findExisting(listOf(issuer), 100_000, null, t0))
     }
+
+    @Test
+    fun anEqualPaymentHoursLaterIsNotTheSameConfirmation() {
+        val morning = credit(4, "card-bill-payment:abc:1", ts = t0)
+        val later = t0 + 10 * 3_600_000
+        // The "mark this debit" button still sees it (it only asks before adding another)...
+        assertEquals(4L, CardPaymentMatch.findExisting(listOf(morning), 100_000, "8001", later)?.id)
+        // ...but a new confirmation message hours later is a second payment.
+        assertNull(CardPaymentMatch.findExisting(listOf(morning), 100_000, "8001", later, confirmationsAreOnePayment = true))
+        // The same message arriving by a second route is still one payment.
+        assertEquals(4L, CardPaymentMatch.findExisting(listOf(morning), 100_000, "8001", t0 + 30_000, confirmationsAreOnePayment = true)?.id)
+    }
 }

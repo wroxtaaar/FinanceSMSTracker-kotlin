@@ -38,12 +38,24 @@ object CardBillPaymentRecorder {
                 last4 = parsed.cardLastFour,
                 bank = parsed.cardBank,
                 aroundMs = timestamp,
-                onlyManual = onlyMatchMarked
+                onlyManual = onlyMatchMarked,
+                confirmationsAreOnePayment = true
             )?.let { return "Matched a card payment already recorded (row ${it.id}); no new row" }
+
+            // The same words ("Payment of INR 10000 has been received towards your ... card on 13-12-26") are sent
+            // for every equal payment that day, so the text alone cannot tell two payments apart: the time joins the
+            // key. A re-read of the same message has the same time, and the older text-only key still counts.
+            val legacyKey = "sms-card-bill-payment:" + smsHash
+            repository.getSourceEvidenceByKey(legacyKey)?.let {
+                if (kotlin.math.abs(it.receivedAt - timestamp) <=
+                    com.example.financesmstracker.transfer.CardPaymentMatch.SAME_MESSAGE_WINDOW_MS
+                ) return "Skipped: card payment SMS already recorded"
+            }
+            val messageKey = smsHash + ":" + timestamp
 
             val evidence = SourceEvidence(
                 sourceType = SourceType.SMS,
-                sourceKey = "sms-card-bill-payment:" + smsHash,
+                sourceKey = "sms-card-bill-payment:" + messageKey,
                 receivedAt = timestamp,
                 amountPaise = parsed.amountPaise,
                 currency = "INR",
@@ -74,7 +86,7 @@ object CardBillPaymentRecorder {
                 accountLastFour = parsed.cardLastFour,
                 refNumber = parsed.reference,
                 timestamp = timestamp,
-                smsHash = "card-bill-payment:" + smsHash,
+                smsHash = com.example.financesmstracker.transfer.CardPaymentMatch.CONFIRMATION_PREFIX + messageKey,
                 category = "TRANSFER",
                 parserConfidence = parsed.confidence
             )
