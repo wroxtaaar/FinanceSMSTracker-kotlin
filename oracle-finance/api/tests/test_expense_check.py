@@ -263,3 +263,32 @@ def test_changes_made_from_the_finance_app_show_up_in_the_expense_activity(tmp_p
     assert kinds == ["delete", "edit"]
     deleted = next(r for (c, _), r in store.items() if c == "activity" and r["kind"] == "delete")
     assert deleted["items"][0]["rec"]["description"] == "chai and samosa"
+
+
+def _row(id, ts, amount, account_type, delta, description):
+    return {"id": id, "timestamp": ts, "amountMinor": amount, "accountType": account_type,
+            "deltaMinor": delta, "description": description}
+
+
+def test_a_bank_debit_and_the_card_bill_payment_it_made_are_not_things_to_add_to_expense():
+    rows = [
+        _row("debit", NOON, 1_000_000, "BANK_ACCOUNT", 1_000_000, "One Mobikwik System"),
+        _row("credit", NOON + 120_000, 1_000_000, "CREDIT_CARD", -1_000_000, "Credit Card Bill Payment"),
+        _row("shop", NOON + 5, 50_000, "BANK_ACCOUNT", 50_000, "Shop"),
+    ]
+    assert S.own_card_payment_pairs(rows) == {"debit", "credit"}
+
+
+def test_a_card_payment_with_no_bank_debit_behind_it_still_needs_adding():
+    rows = [_row("credit", NOON, 500_000, "CREDIT_CARD", -500_000, "Credit Card Bill Payment")]
+    assert S.own_card_payment_pairs(rows) == set()
+
+
+def test_equal_payments_pair_one_to_one_by_time():
+    rows = [
+        _row("d1", NOON, 1_000_000, "BANK_ACCOUNT", 1_000_000, "x"),
+        _row("c1", NOON + 60_000, 1_000_000, "CREDIT_CARD", -1_000_000, "Credit Card Bill Payment"),
+        _row("d2", NOON + 10 * 3_600_000, 1_000_000, "BANK_ACCOUNT", 1_000_000, "x"),
+    ]
+    # The second debit has no credit yet, so it is still one to add.
+    assert S.own_card_payment_pairs(rows) == {"d1", "c1"}

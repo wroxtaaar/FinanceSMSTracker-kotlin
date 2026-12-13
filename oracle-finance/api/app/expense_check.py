@@ -652,6 +652,35 @@ def _remember_remote(add=(), drop=()):
             _remote["ids"] = (_remote["ids"] | set(add)) - set(drop)
 
 
+_CARD_PAYMENT_PAIR_MS = 30 * 60 * 1000
+
+
+def own_card_payment_pairs(rows):
+    """Ids of bank debits and the card "bill payment" credits they paid, matched one to one.
+
+    Paying your own card from your bank is money moving between your own accounts: the debit raises Splitwise,
+    the card credit lowers it, and neither is something to put in Expense. A card credit with no such debit
+    behind it (a bill someone else paid) is not paired, so it still shows as one to add.
+    """
+    debits = sorted((r for r in rows if r["accountType"] == "BANK_ACCOUNT" and r["deltaMinor"] > 0),
+                    key=lambda r: r["timestamp"])
+    credits = [r for r in rows if r["accountType"] == "CREDIT_CARD" and r["deltaMinor"] < 0
+               and "bill payment" in str(r.get("description") or "").lower()]
+    paired, used = set(), set()
+    for debit in debits:
+        best = None
+        for credit in credits:
+            if credit["id"] in used or credit["amountMinor"] != debit["amountMinor"]:
+                continue
+            gap = abs(credit["timestamp"] - debit["timestamp"])
+            if gap <= _CARD_PAYMENT_PAIR_MS and (best is None or gap < best[0]):
+                best = (gap, credit)
+        if best:
+            used.add(best[1]["id"])
+            paired |= {debit["id"], best[1]["id"]}
+    return paired
+
+
 def missing_ids(currency="INR"):
     """Transactions that should be in Expense but are not: spends and credits since the start date that are
     neither in the Expense app nor marked "skip". Includes the ids of their duplicate rows, so any copy of the
@@ -670,7 +699,9 @@ def missing_ids(currency="INR"):
         handled = {r["transaction_id"] for r in conn.execute("SELECT transaction_id FROM expense_handled")}
     remote = _remote_ledger_ids(s)
     linked = local if remote is None else remote
-    missing = [r["id"] for r in rows if r["id"] not in handled and r["id"] not in linked]
+    own_payments = own_card_payment_pairs(rows)
+    missing = [r["id"] for r in rows
+               if r["id"] not in handled and r["id"] not in linked and r["id"] not in own_payments]
     aliases = []
     with connection() as conn:
         for start in range(0, len(missing), 500):
