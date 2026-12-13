@@ -218,6 +218,10 @@ def _account_last4(combined):
 
     # Prefer an explicit masked account/card number and require the label to
     # be close to the final four digits. This avoids unrelated footer numbers.
+    # A whole masked card number ("4035XXXXXXXX8001") ends in the digits that name the card, not starts with them.
+    masked = re.search(r"(?<!\d)\d{4}[\sXx*\-]{4,16}(\d{4})(?!\d)", normalized)
+    if masked:
+        return masked.group(1)
     match = re.search(
         r"(?i)(?:A/c|account|card(?:\s+(?:no\.?|ending(?:\s+in)?))?)[^\d]{0,64}"
         r"(?:X{0,6}|\*{0,8}|[#\- ]*)?(\d{4})(?!\d)",
@@ -737,6 +741,9 @@ def parse_bank_email(message):
 
     tx_id="gmail:"+hashlib.sha256((message["id"]+":"+str(amount)+":"+direction).encode()).hexdigest()[:32]
     ev_id="gmail-evidence:"+message["id"]
+    if (direction == "CREDIT" and account_type == "CREDIT_CARD" and not merchant_or_payee
+            and re.search(r"(?i)\bpayment\s+(?:received|of)\b", combined)):
+        merchant_or_payee = "Credit Card Bill Payment"  # the card's own "payment received" mail names no payee
     t=SyncTransactionModel(id=tx_id,amountMinor=amount,currency=txn_currency,type=direction,
        paymentMethod="CARD" if account_type=="CREDIT_CARD" else "UPI",accountType=account_type,
        bank=bank,merchantOrPayee=merchant_or_payee,accountLast4=last4,reference=reference,

@@ -57,6 +57,8 @@ object GmailNotificationParser {
     private val lastFourRegex = Regex(
         """(?i)(?:(?:account|a/c)\s*(?:ending|no\.?|number)?|(?:credit\s+)?card\s*(?:ending|no\.?|number)?)\s*[:#-]?\s*(?:x{2,}|\*{2,})?\s*(\d{4})"""
     )
+    // A whole masked card number ("4035XXXXXXXX8001") names the card by its last digits, not its first.
+    private val maskedCardRegex = Regex("""(?<!\d)\d{4}[\sXx*\-]{4,16}(\d{4})(?!\d)""")
     private val vpaRegex = Regex(
         """(?i)(?:towards|to)\s+(?:VPA\s+)?([A-Za-z0-9._-]+@[A-Za-z0-9._-]+)"""
     )
@@ -234,7 +236,8 @@ object GmailNotificationParser {
         // Account/card identity must come from the transaction line too. A
         // footer can mention another card and should not become this transaction's
         // account number.
-        val accountLastFour = lastFourRegex.find(line)?.groupValues?.getOrNull(1)
+        val accountLastFour = maskedCardRegex.find(line)?.groupValues?.getOrNull(1)
+            ?: lastFourRegex.find(line)?.groupValues?.getOrNull(1)
         // A notification may put the reference on the transaction line, title,
         // or a separate notification field. Search the whole payload after
         // preferring the transaction line so the stable RRN survives source
@@ -259,6 +262,11 @@ object GmailNotificationParser {
         } else {
             AccountType.BANK_ACCOUNT
         }
+        // The card's own "payment received" notice names no payee: it is a card bill payment.
+        val merchantOrBillPayment = merchantName
+            ?: if (direction == TransactionType.CREDIT && isCreditCard &&
+                Regex("""(?i)\bpayment\s+(?:received|of)\b""").containsMatchIn(lowerLine)
+            ) "Credit Card Bill Payment" else null
 
         val paymentMethod = when {
             vpa != null || Regex("""(?i)\bUPI\b""").containsMatchIn(lowerLine) -> PaymentMethod.UPI
@@ -282,7 +290,7 @@ object GmailNotificationParser {
             paymentMethod = paymentMethod,
             accountType = accountType,
             bank = bank,
-            merchantName = merchantName,
+            merchantName = merchantOrBillPayment,
             payeeId = vpa,
             accountLastFour = accountLastFour,
             refNumber = reference,

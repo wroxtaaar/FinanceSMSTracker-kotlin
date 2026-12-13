@@ -797,3 +797,9 @@ def test_mobikwik_card_bill_paid_email_is_a_credit_on_that_card():
     assert transaction.amountMinor == 1000000
     assert "bill payment" in transaction.merchantOrPayee.lower()
     assert transaction.reference == "MBK1429651878"
+
+
+def test_a_masked_card_number_names_the_card_by_its_last_four_digits():
+    from app.gmail_parsing import _account_last4
+    assert _account_last4("Payment received on your ICICI Bank Credit Card 4035XXXXXXXX8001 on 13-Dec-26") == "8001"
+    assert _account_last4("Axis Bank Credit Card no. XX9206") == "9206"

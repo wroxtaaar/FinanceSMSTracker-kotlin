@@ -59,4 +59,13 @@ class CardPaymentMatchTest {
         // The same message arriving by a second route is still one payment.
         assertEquals(4L, CardPaymentMatch.findExisting(listOf(morning), 100_000, "8001", t0 + 30_000, confirmationsAreOnePayment = true)?.id)
     }
+
+    @Test
+    fun theSameMessageFromAnotherRouteIsFoundEvenWhenOnlyMarkedPaymentsMayMatch() {
+        val fromNotification = credit(5, "card-bill-payment:abc:1", ts = t0 + 1_600)
+        // The SMS arrives seconds later and must not add a second credit...
+        assertEquals(5L, CardPaymentMatch.findExisting(listOf(fromNotification), 100_000, "8001", t0, onlyManual = true, confirmationsAreOnePayment = true)?.id)
+        // ...but an equal payment hours later is a new one.
+        assertNull(CardPaymentMatch.findExisting(listOf(fromNotification), 100_000, "8001", t0 + 10 * 3_600_000, onlyManual = true, confirmationsAreOnePayment = true))
+    }
 }

@@ -57,7 +57,8 @@ object CardPaymentMatch {
                 abs(it.timestamp - aroundMs) <=
                 (if (confirmationsAreOnePayment && it.smsHash.startsWith(CONFIRMATION_PREFIX)) SAME_MESSAGE_WINDOW_MS
                 else WINDOW_MS) &&
-                (!onlyManual || it.smsHash.startsWith(MANUAL_PREFIX))
+                (!onlyManual || it.smsHash.startsWith(MANUAL_PREFIX) ||
+                    (confirmationsAreOnePayment && it.smsHash.startsWith(CONFIRMATION_PREFIX)))
         }
     }
 }
