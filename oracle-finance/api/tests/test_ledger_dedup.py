@@ -739,3 +739,33 @@ def test_two_equal_phone_card_payments_are_still_two_payments():
     with connection() as conn:
         n = conn.execute("SELECT COUNT(*) c FROM transactions WHERE status='ACTIVE'").fetchone()["c"]
     assert n == 2
+
+
+def test_a_card_credit_filed_under_the_first_four_digits_moves_to_its_card():
+    from app.ledger import repair_card_prefix_digits, sync_transaction, set_balance
+
+    class T:
+        id = "sms:icici-credit"
+        amountMinor = 305_819
+        currency = "INR"
+        type = "CREDIT"
+        paymentMethod = "CARD"
+        accountType = "CREDIT_CARD"
+        bank = "ICICI"
+        merchantOrPayee = "Credit Card Bill Payment"
+        accountLast4 = "4035"
+        reference = None
+        timestamp = 1800000000000
+        category = "TRANSFER"
+        confidence = 0.95
+
+    with connection() as conn:
+        conn.execute("INSERT INTO accounts(id,name,currency,account_type,bank,last4,updated_at) "
+                     "VALUES('acc-8001','ICICI 8001','INR','CREDIT_CARD','ICICI','8001',1)")
+        conn.execute("INSERT INTO gmail_attachments(id,message_id,filename,content_hash,status,created_at) "
+                     "VALUES('a1','m1','4035XXXXXXXX8001_437642_Retail_Platinum_NORM.pdf','h','PARSED',1)")
+    sync_transaction(T())
+    assert repair_card_prefix_digits() == 1
+    with connection() as conn:
+        assert conn.execute("SELECT account_last4 FROM transactions WHERE id='sms:icici-credit'").fetchone()[0] == "8001"
+    assert repair_card_prefix_digits() == 0

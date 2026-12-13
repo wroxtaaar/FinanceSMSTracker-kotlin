@@ -43,6 +43,7 @@ from .gmail_auth import (
 
 app=FastAPI(title="Oracle Finance API",version="1.0.0")
 init_db()
+repair_card_prefix_digits()
 repair_missing_balance_adjustments()
 
 # Repair the existing ledger once at startup as well as on every sync. This is
@@ -173,6 +174,8 @@ def sync(payload:SyncRequest,x_sync_token:str=Header(default="")):
     # Collapse safe same-side duplicates before downstream transfer/Splitwise
     # processing, so a duplicate can never create a second expense or transfer.
     repair_duplicate_transactions()
+    repair_card_prefix_digits()
+    repair_missing_balance_adjustments()
 
     # Android may already have identified the two own-account legs locally.
     # Oracle confirms the pair against its canonical ledger before Splitwise

@@ -5,6 +5,37 @@ from ..db import connection
 from .common import _normalize_account_bank, is_provisional_row, now_ms
 
 
+def repair_card_prefix_digits():
+    """Card credits recorded under the card number's first four digits are moved to the card they belong to.
+
+    A card number like 4035XXXXXXXX8001 names the card by its last digits; an older reading took the first four.
+    The statement PDF file names ("4035XXXXXXXX8001_...pdf") say which prefix belongs to which card, so a credit
+    on a card the ledger has never heard of, whose digits are such a prefix, is moved to that card. Its balance
+    effect is then applied by repair_missing_balance_adjustments().
+    """
+    pairs = {}
+    with connection() as conn:
+        for r in conn.execute("SELECT filename FROM gmail_attachments"):
+            m = re.search(r"(\d{4})[Xx*]{4,}(\d{4})", r["filename"] or "")
+            if m:
+                pairs.setdefault(m.group(1), set()).add(m.group(2))
+        fixed = 0
+        for prefix, lasts in pairs.items():
+            if len(lasts) != 1:
+                continue
+            last = next(iter(lasts))
+            if prefix == last:
+                continue
+            fixed += conn.execute(
+                """UPDATE transactions SET account_last4=?
+                   WHERE account_type='CREDIT_CARD' AND account_last4=?
+                     AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.account_type='CREDIT_CARD'
+                                     AND a.last4=transactions.account_last4)""",
+                (last, prefix),
+            ).rowcount
+    return fixed
+
+
 def repair_missing_balance_adjustments():
     """Backfill account balances for active transactions missing an adjustment.
 
