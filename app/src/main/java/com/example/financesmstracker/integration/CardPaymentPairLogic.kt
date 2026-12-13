@@ -19,5 +19,5 @@ object CardPaymentPairLogic {
         return debit to credit
     }
 
-    fun buttonText(alreadyPaired: Boolean): String = if (alreadyPaired) "Unpair" else "Pair as card payment"
+    fun buttonText(alreadyPaired: Boolean): String = if (alreadyPaired) "Unpair" else "Pair"
 }

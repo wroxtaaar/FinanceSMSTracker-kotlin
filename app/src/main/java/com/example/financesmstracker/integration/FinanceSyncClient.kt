@@ -24,8 +24,34 @@ class FinanceSyncClient(
         if (token.isBlank()) return Result.failure(IllegalStateException("Oracle sync token is not configured"))
 
         return get("/api/v1/accounts").map { body ->
+            saveCache("accounts", body)
+            parseAccounts(body)
+        }
+    }
+
+    /** Last accounts answer, parsed; never touches the network. Null until one has succeeded. */
+    fun cachedAccounts(): List<OracleAccount>? =
+        loadCache("accounts")?.let { runCatching { parseAccounts(it) }.getOrNull() }
+
+    /** Last summary answer, parsed; never touches the network. Null until one has succeeded. */
+    fun cachedSummary(): OracleLedgerSummary? =
+        loadCache("summary")?.let { runCatching { parseSummary(it) }.getOrNull() }
+
+    private fun saveCache(name: String, body: String) {
+        runCatching {
+            context.getSharedPreferences("oracle_cache", Context.MODE_PRIVATE).edit()
+                .putString(name, body).putLong("$name-at", System.currentTimeMillis()).apply()
+        }
+    }
+
+    private fun loadCache(name: String): String? = runCatching {
+        context.getSharedPreferences("oracle_cache", Context.MODE_PRIVATE).getString(name, null)
+    }.getOrNull()
+
+    private fun parseAccounts(body: String): List<OracleAccount> {
+        run {
             val accounts = JSONObject(body).getJSONArray("accounts")
-            buildList(accounts.length()) {
+            return buildList(accounts.length()) {
                 for (index in 0 until accounts.length()) {
                     val item = accounts.getJSONObject(index)
                     add(
@@ -493,16 +519,22 @@ class FinanceSyncClient(
         if (token.isBlank()) return Result.failure(IllegalStateException("Oracle sync token is not configured"))
 
         return get("/api/v1/summary").map { body ->
-            val json = JSONObject(body)
-            OracleLedgerSummary(
-                currency = json.optString("currency", "INR"),
-                bankCashMinor = json.getLong("bankCashMinor"),
-                splitwiseReceivableMinor = json.getLong("splitwiseReceivableMinor"),
-                creditCardOutstandingMinor = json.getLong("creditCardOutstandingMinor"),
-                trueAvailableMinor = json.getLong("trueAvailableMinor"),
-                emiReservations = parseEmiReservations(json.optJSONArray("emiReservations"))
-            )
+            val parsed = parseSummary(body)
+            saveCache("summary", body)
+            parsed
         }
+    }
+
+    private fun parseSummary(body: String): OracleLedgerSummary {
+        val json = JSONObject(body)
+        return OracleLedgerSummary(
+            currency = json.optString("currency", "INR"),
+            bankCashMinor = json.getLong("bankCashMinor"),
+            splitwiseReceivableMinor = json.getLong("splitwiseReceivableMinor"),
+            creditCardOutstandingMinor = json.getLong("creditCardOutstandingMinor"),
+            trueAvailableMinor = json.getLong("trueAvailableMinor"),
+            emiReservations = parseEmiReservations(json.optJSONArray("emiReservations"))
+        )
     }
 
     private fun parseEmiReservations(array: org.json.JSONArray?): List<EmiReservation> {

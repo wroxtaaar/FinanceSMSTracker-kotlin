@@ -173,7 +173,10 @@ internal fun MainActivity.setupMarkCardPaymentButton(dialogView: View, tx: Trans
     button.setOnClickListener {
         button.isEnabled = false
         oracleExecutor.execute {
-            val result = FinanceSyncClient(this@setupMarkCardPaymentButton).fetchAccounts()
+            val client = FinanceSyncClient(this@setupMarkCardPaymentButton)
+            val result = client.fetchAccounts().let { fresh ->
+                if (fresh.isSuccess) fresh else client.cachedAccounts()?.let { Result.success(it) } ?: fresh
+            }
             runOnUiThread {
                 button.isEnabled = true
                 val cards = result.getOrNull().orEmpty().filter { it.accountType == "CREDIT_CARD" }
@@ -250,7 +253,16 @@ private fun MainActivity.markCardPayment(
         0L -> Toast.makeText(this, "Not saved: older than your cleared history", Toast.LENGTH_LONG).show()
         else -> {
             button.visibility = View.GONE
-            repository.getTransactionById(rowId)?.let { FinanceSyncBridge.enqueueCanonical(this, it, null) }
+            val created = repository.getTransactionById(rowId)
+            created?.let { FinanceSyncBridge.enqueueCanonical(this, it, null) }
+            // The pair is not asked for in Expense: drop both amber dots now, the server confirms later.
+            val scheme = com.example.financesmstracker.integration.OracleIds.scheme(this)
+            val pairedIds = setOfNotNull(
+                FinanceSyncBridge.oracleVoidId(tx.id, tx.smsHash, scheme),
+                created?.let { FinanceSyncBridge.oracleVoidId(it.id, it.smsHash, scheme) }
+            )
+            com.example.financesmstracker.integration.ExpenseMissingCache.remove(this, pairedIds)
+            adapter.setMissing(com.example.financesmstracker.integration.ExpenseMissingCache.all(this))
             dialog.dismiss()
             loadTransactions()
             Toast.makeText(

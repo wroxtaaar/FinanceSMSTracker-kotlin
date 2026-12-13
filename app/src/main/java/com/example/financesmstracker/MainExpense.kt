@@ -111,6 +111,10 @@ internal fun MainActivity.setupExpenseSelection() {
             runOnUiThread {
                 pairButton.isEnabled = true
                 result.onSuccess {
+                    if (!unpair) {
+                        ExpenseMissingCache.remove(this, setOf(debitId, creditId))
+                        adapter.setMissing(ExpenseMissingCache.all(this))
+                    }
                     adapter.clearSelection()
                     refreshExpenseMissing()
                     Toast.makeText(

@@ -21,6 +21,19 @@ import com.example.financesmstracker.util.MoneyInput
 
 internal fun MainActivity.loadOracleAccountsForManualEdit(accountType: String) {
     val key = "accounts-$accountType"
+    // Open at once from the last saved answer; the network never blocks the button.
+    val cached = FinanceSyncClient(this).cachedAccounts()?.filter { it.accountType == accountType }
+    if (cached != null) {
+        showManualAccountsDialog(cached, accountType)
+        // Keep the saved copy fresh for next time.
+        if (beginAction(key)) {
+            oracleExecutor.execute {
+                FinanceSyncClient(this@loadOracleAccountsForManualEdit).fetchAccounts()
+                runOnUiThread { endAction(key) }
+            }
+        }
+        return
+    }
     if (!beginAction(key)) return
     oracleExecutor.execute {
         val result = FinanceSyncClient(this@loadOracleAccountsForManualEdit).fetchAccounts()

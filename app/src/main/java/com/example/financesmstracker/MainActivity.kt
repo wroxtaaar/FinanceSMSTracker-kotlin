@@ -400,7 +400,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     internal fun loadOracleSummary(onDone: () -> Unit = {}) {
-        textViewOracleStatus.text = "Oracle ledger: Loading..."
+        // Availability first: show the last known figures at once, then refresh in the background.
+        val cachedClient = FinanceSyncClient(this)
+        val cachedSummary = cachedClient.cachedSummary()
+        if (cachedSummary != null) {
+            renderOracleSummary(cachedSummary)
+            textViewOracleStatus.text = "Oracle ledger: Updating..."
+        } else {
+            textViewOracleStatus.text = "Oracle ledger: Loading..."
+        }
+        if (cardAccounts.isEmpty()) {
+            cachedClient.cachedAccounts()?.let { cached ->
+                cardAccounts = cached.filter { it.accountType == "CREDIT_CARD" }
+                renderCardCarousel()
+            }
+        }
 
         oracleExecutor.execute {
             val client = FinanceSyncClient(this@MainActivity)
@@ -412,7 +426,8 @@ class MainActivity : AppCompatActivity() {
                     renderOracleSummary(summary)
                     refreshForeignAmounts()
                 }.onFailure { error ->
-                    textViewOracleStatus.text = "Oracle ledger: " + (error.message ?: "Unavailable")
+                    textViewOracleStatus.text = if (cachedSummary != null) "Oracle ledger: Offline - showing last saved figures"
+                    else "Oracle ledger: " + (error.message ?: "Unavailable")
                 }
                 if (accounts != null) {
                     cardAccounts = accounts.filter { it.accountType == "CREDIT_CARD" }

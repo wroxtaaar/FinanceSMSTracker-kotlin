@@ -500,8 +500,7 @@
         android:id="@+id/selectionBar"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:padding="8dp"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent"
@@ -510,10 +509,22 @@
 
         <TextView
             android:id="@+id/selectionCount"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:paddingStart="4dp"
+            android:paddingBottom="4dp"
             android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
 
         <ImageButton
             android:id="@+id/selectionDelete"
@@ -532,7 +543,7 @@
             android:layout_height="40dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
-            android:text="Pair as card payment"
+            android:text="Pair"
             android:visibility="gone" />
 
         <Button
@@ -552,6 +563,7 @@
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:text="Cancel" />
+        </LinearLayout>
     </LinearLayout>
 
 </androidx.constraintlayout.widget.ConstraintLayout>
