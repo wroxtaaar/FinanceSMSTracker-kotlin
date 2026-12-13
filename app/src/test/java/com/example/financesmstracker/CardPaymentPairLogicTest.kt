@@ -38,7 +38,7 @@ class CardPaymentPairLogicTest {
 
     @Test
     fun theButtonSaysWhatItWillDo() {
-        assertEquals("Pair as card payment", CardPaymentPairLogic.buttonText(false))
+        assertEquals("Pair", CardPaymentPairLogic.buttonText(false))
         assertEquals("Unpair", CardPaymentPairLogic.buttonText(true))
     }
 }
