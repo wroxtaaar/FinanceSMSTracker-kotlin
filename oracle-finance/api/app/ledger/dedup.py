@@ -201,7 +201,10 @@ def _duplicate_without_reference(first, second):
     # Equal part payments to one card, minutes apart, are separate payments
     # (five of 5,000 in one sitting). Only an equal reference, handled before
     # this point, proves two such credits are the same event.
-    if _is_card_bill_payment_credit(first) and _is_card_bill_payment_credit(second):
+    # A phone row and its own e-mail copy (a wallet's "bill has been paid" mail) are one payment though,
+    # so that exception stays within one source.
+    if (_is_card_bill_payment_credit(first) and _is_card_bill_payment_credit(second)
+            and _is_gmail(first) == _is_gmail(second)):
         return False
 
     cross_source = _is_mirror(first) != _is_mirror(second)

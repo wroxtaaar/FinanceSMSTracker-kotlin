@@ -776,3 +776,24 @@ def test_payment_credited_to_a_loan_account_is_not_a_transaction():
         subject="Payment credited to your Loan account",
     )
     assert parse_bank_email(message) is None
+
+
+def test_mobikwik_card_bill_paid_email_is_a_credit_on_that_card():
+    message = _message(
+        "mobikwik-bill-1",
+        "Bill Payment Successful Hi Abdul Wasiq, Your Credit Card bill payment is now successful. Total Payment 10000.0 "
+        "AXIS BANK Bill Payment on Dec 13, 2026 (Sunday) | MobiKwik Transaction Details Card Number XXXXXXXXXXXX1175 "
+        "Transaction ID MBK1429651878 PAID VIA Wallet: 0.0 Payment Gateway: 10000.0",
+        subject="Your AXIS BANK Credit Card bill of ₹ 10000.0 has now been paid!",
+    )
+    parsed = parse_bank_email(message)
+
+    assert parsed is not None
+    transaction, evidence = parsed
+    assert transaction.type == "CREDIT"
+    assert transaction.accountType == "CREDIT_CARD"
+    assert transaction.bank == "AXIS"
+    assert transaction.accountLast4 == "1175"
+    assert transaction.amountMinor == 1000000
+    assert "bill payment" in transaction.merchantOrPayee.lower()
+    assert transaction.reference == "MBK1429651878"

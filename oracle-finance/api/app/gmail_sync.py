@@ -239,7 +239,7 @@ def _is_unlikely_bank_mail(item, stats):
         for domain in domains
     )
     transaction_subject = bool(re.search(
-        r"(?i)transaction|debited|credited|payment|purchase|spent|withdraw",
+        r"(?i)transaction|debited|credited|payment|purchase|spent|withdraw|bill\s+of.{0,30}\bpaid\b",
         subject_preview,
     ))
     if not known_bank_sender and not transaction_subject:

@@ -682,3 +682,60 @@ def test_an_identical_purchase_is_not_a_copy_of_one_already_written_to_expense()
     with connection() as conn:
         row = conn.execute("SELECT duplicate_of FROM transactions WHERE id='gmail:later'").fetchone()
     assert row["duplicate_of"] is None
+
+
+def test_wallet_bill_paid_email_merges_into_the_phone_recorded_card_payment():
+    from app.ledger import sync_transaction
+    from app.ledger.dedup import reconcile_duplicate_transaction
+
+    class T:
+        def __init__(self, id, ts, reference=None):
+            self.id = id
+            self.amountMinor = 1000000
+            self.currency = "INR"
+            self.type = "CREDIT"
+            self.paymentMethod = "BANK_TRANSFER"
+            self.accountType = "CREDIT_CARD"
+            self.bank = "AXIS"
+            self.merchantOrPayee = "Credit Card Bill Payment"
+            self.accountLast4 = "1175"
+            self.reference = reference
+            self.timestamp = ts
+            self.category = "TRANSFER"
+            self.confidence = 0.95
+
+    base = 1800000000000
+    sync_transaction(T("sms-bill-1", base))
+    sync_transaction(T("gmail:email-bill", base + 60000, reference="MBK1429651878"))
+    reconcile_duplicate_transaction("gmail:email-bill")
+
+    with connection() as conn:
+        mail = conn.execute("SELECT duplicate_of FROM transactions WHERE id='gmail:email-bill'").fetchone()
+    assert mail["duplicate_of"] == "sms-bill-1"
+
+
+def test_two_equal_phone_card_payments_are_still_two_payments():
+    from app.ledger import sync_transaction, repair_duplicate_transactions
+
+    class T:
+        def __init__(self, id, ts):
+            self.id = id
+            self.amountMinor = 500000
+            self.currency = "INR"
+            self.type = "CREDIT"
+            self.paymentMethod = "BANK_TRANSFER"
+            self.accountType = "CREDIT_CARD"
+            self.bank = "AXIS"
+            self.merchantOrPayee = "Credit Card Bill Payment"
+            self.accountLast4 = "1175"
+            self.reference = None
+            self.timestamp = ts
+            self.category = "TRANSFER"
+            self.confidence = 0.95
+
+    sync_transaction(T("sms-a", 1800000000000))
+    sync_transaction(T("sms-b", 1800000120000))
+    repair_duplicate_transactions()
+    with connection() as conn:
+        n = conn.execute("SELECT COUNT(*) c FROM transactions WHERE status='ACTIVE'").fetchone()["c"]
+    assert n == 2

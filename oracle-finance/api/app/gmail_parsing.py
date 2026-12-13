@@ -610,6 +610,47 @@ def _transaction_amount(text):
     return None, "INR"
 
 
+_WALLET_CARD_PAYMENT_SUBJECT = re.compile(
+    r"(?i)\b(AXIS|HDFC|ICICI|SBI|INDUSIND|KOTAK)(?:\s+BANK)?\s+credit\s+card\s+bill\s+of\s*(?:INR|Rs\.?|\u20b9)?\s*"
+    r"([0-9][0-9,]*(?:\.\d{1,2})?)\s+has\s+(?:now\s+)?been\s+paid"
+)
+
+
+def _parse_wallet_card_payment_email(message, headers, text):
+    """MobiKwik "Your AXIS BANK Credit Card bill of 10000.0 has now been paid!".
+
+    The bill was paid from the bank or a card through the wallet app, so on the card it is a payment received:
+    a credit on that card, like the SMS "payment received for your ... card" the phone reads.
+    """
+    subject = headers.get("subject", "")
+    match = _WALLET_CARD_PAYMENT_SUBJECT.search(subject)
+    if not match:
+        return None
+    plain = _plain_text(f"{subject}\n{text}")
+    card = re.search(r"(?i)card\s+number\s*[:\-]?\s*[X*#\s]*(\d{4})(?!\d)", plain)
+    if not card:
+        return None
+    bank = {"AXIS": "AXIS", "HDFC": "HDFC", "ICICI": "ICICI", "SBI": "SBI", "INDUSIND": "INDUSIND",
+            "KOTAK": "KOTAK"}[match.group(1).upper()]
+    amount = int(round(float(match.group(2).replace(",", "")) * 100))
+    if amount <= 0:
+        return None
+    ref = re.search(r"(?i)transaction\s+id\s*[:\-]?\s*([A-Za-z0-9]{6,})", plain)
+    reference = ref.group(1) if ref else None
+    at = int(message.get("internalDate", "0"))
+    tx_id = "gmail:" + hashlib.sha256((message["id"] + ":" + str(amount) + ":CREDIT").encode()).hexdigest()[:32]
+    t = SyncTransactionModel(
+        id=tx_id, amountMinor=amount, currency="INR", type="CREDIT", paymentMethod="BANK_TRANSFER",
+        accountType="CREDIT_CARD", bank=bank, merchantOrPayee="Credit Card Bill Payment",
+        accountLast4=card.group(1), reference=reference, timestamp=at, category="TRANSFER", confidence=0.95)
+    e = SyncEvidenceModel(
+        id="gmail-evidence:" + message["id"], sourceType="GMAIL", sourceId=message["id"], status="UNMATCHED",
+        observedAt=at, transactionId=tx_id, amountMinor=amount, currency="INR", direction="CREDIT",
+        bankProvider=bank, accountLast4=card.group(1), reference=reference,
+        contentHash=hashlib.sha256(f"{subject}\n{text}".encode()).hexdigest(), confidence=0.95)
+    return t, e
+
+
 def parse_bank_email(message):
     payload=message.get("payload",{})
     headers=_headers(payload)
@@ -617,6 +658,10 @@ def parse_bank_email(message):
     subject=headers.get("subject","")
     sender=_email_sender(headers)
     combined=f"{subject}\n{text}"
+
+    wallet_payment = _parse_wallet_card_payment_email(message, headers, text)
+    if wallet_payment:
+        return wallet_payment
 
     if _marketing_sender(sender) or _hard_reject_email(subject, text):
         return None
