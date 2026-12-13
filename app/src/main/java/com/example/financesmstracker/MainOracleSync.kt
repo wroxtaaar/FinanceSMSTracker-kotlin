@@ -31,7 +31,8 @@ internal fun MainActivity.restoreHistoryFromServer() {
                     MainActivity.KEY_LOCAL_HISTORY_CLEARED_ORACLE_IDS, emptySet()
                 ) ?: emptySet()
                 val scheme = OracleIds.scheme(this@restoreHistoryFromServer)
-                val corrected = repository.repairWrongTimesFromOracle(remote, scheme)
+                val corrected = repository.repairWrongTimesFromOracle(remote, scheme) +
+            repository.repairCardDetailsFromOracle(remote, scheme)
                 val restored = repository.restoreMissingFromOracle(
                     remote, scheme
                 ) { tx -> tx.id in clearedIds || (clearedAt > 0L && tx.timestamp <= clearedAt) }
@@ -74,7 +75,8 @@ internal fun MainActivity.repairHistoryOnce() {
             MainActivity.KEY_LOCAL_HISTORY_CLEARED_ORACLE_IDS, emptySet()
         ) ?: emptySet()
         val scheme = OracleIds.scheme(this@repairHistoryOnce)
-        val corrected = repository.repairWrongTimesFromOracle(remote, scheme)
+        val corrected = repository.repairWrongTimesFromOracle(remote, scheme) +
+            repository.repairCardDetailsFromOracle(remote, scheme)
         val restored = repository.restoreMissingFromOracle(remote, scheme) { tx ->
             tx.id in clearedIds || (clearedAt > 0L && tx.timestamp <= clearedAt)
         }
@@ -94,7 +96,7 @@ internal fun MainActivity.repairHistoryOnce() {
 }
 
 // v2: the first repair was undone by the Gmail merge, which has since been fixed.
-private const val KEY_REPAIR_V1 = "repair_wrong_times_v2"
+private const val KEY_REPAIR_V1 = "repair_wrong_times_v3"
 
 internal fun MainActivity.showSmsHandlingLog() {
     val allEntries = SmsHandlingLog.read(this)

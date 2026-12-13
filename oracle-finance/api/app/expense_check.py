@@ -655,6 +655,12 @@ def _remember_remote(add=(), drop=()):
 _CARD_PAYMENT_PAIR_MS = 30 * 60 * 1000
 
 
+def _is_card_bill_credit(row):
+    """A card credit that is a bill payment: named so, or filed as a transfer (CRED names the biller, not the bill)."""
+    return ("bill payment" in str(row.get("description") or "").lower()
+            or str(row.get("category") or "").upper() == "TRANSFER")
+
+
 def own_card_payment_pairs(rows, manual=()):
     """Ids of bank debits and the card "bill payment" credits they paid.
 
@@ -670,7 +676,7 @@ def own_card_payment_pairs(rows, manual=()):
     debits = [r for r in rows if r["accountType"] == "BANK_ACCOUNT" and r["deltaMinor"] > 0
               and r["id"] not in manual_ids]
     credits = [r for r in rows if r["accountType"] == "CREDIT_CARD" and r["deltaMinor"] < 0
-               and "bill payment" in str(r.get("description") or "").lower() and r["id"] not in manual_ids]
+               and _is_card_bill_credit(r) and r["id"] not in manual_ids]
 
     def near(debit, credit):
         return (credit["amountMinor"] == debit["amountMinor"]

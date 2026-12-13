@@ -102,6 +102,42 @@ internal class OracleMirrorStore(
     }
 
     /**
+     * Card credits the phone filed under the wrong last four (a card number's first digits) or with no payee:
+     * when the server holds the same row (same id, amount, direction) with a different last four or a payee,
+     * the server's values win. Nothing is sent back.
+     */
+    fun repairCardDetailsFromOracle(
+        remote: List<OracleTransaction>,
+        scheme: com.example.financesmstracker.integration.OracleIds.Scheme
+    ): Int {
+        val db = dbHelper.writableDatabase
+        val byId = remote.associateBy { it.id }
+        var fixed = 0
+        queries.getAllTransactions().forEach { l ->
+            if (l.accountType != com.example.financesmstracker.parser.AccountType.CREDIT_CARD) return@forEach
+            val r = byId[l.smsHash.removePrefix("oracle:gmail:").takeIf { l.smsHash.startsWith("oracle:gmail:") }]
+                ?: byId[scheme.transactionId(l.id)] ?: return@forEach
+            if (r.amountMinor != l.amountPaise) return@forEach
+            if (!l.transactionType.name.equals(r.transactionType, ignoreCase = true)) return@forEach
+            val values = ContentValues()
+            val last4 = r.accountLast4
+            if (!last4.isNullOrBlank() && last4 != l.accountLastFour) {
+                values.put(FinanceDatabaseHelper.COLUMN_ACCOUNT_LAST_FOUR, last4)
+            }
+            val payee = r.merchantOrPayee
+            if (l.merchantName.isNullOrBlank() && !payee.isNullOrBlank()) {
+                values.put(FinanceDatabaseHelper.COLUMN_MERCHANT_NAME, payee)
+            }
+            if (values.size() == 0) return@forEach
+            fixed += db.update(
+                FinanceDatabaseHelper.TABLE_TRANSACTIONS, values,
+                "${FinanceDatabaseHelper.COLUMN_ID} = ?", arrayOf(l.id.toString())
+            )
+        }
+        return fixed
+    }
+
+    /**
      * Upserts a transaction received from the durable Oracle Gmail ledger into the phone's list. The remote Gmail
      * id is stored in the unique sms_hash column with an explicit prefix, so this needs no destructive migration
      * and stays idempotent.

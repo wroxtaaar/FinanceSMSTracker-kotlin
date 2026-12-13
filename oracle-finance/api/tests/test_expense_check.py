@@ -279,6 +279,13 @@ def test_a_bank_debit_and_the_card_bill_payment_it_made_are_not_things_to_add_to
     assert S.own_card_payment_pairs(rows) == {"debit", "credit"}
 
 
+def test_a_cred_payment_credit_filed_as_a_transfer_pairs_with_its_debit():
+    credit = _row("credit", NOON + 1_000, 854_500, "CREDIT_CARD", -854_500, "CRED Club")
+    credit["category"] = "TRANSFER"
+    rows = [_row("debit", NOON, 854_500, "BANK_ACCOUNT", 854_500, "CRED Club"), credit]
+    assert S.own_card_payment_pairs(rows) == {"debit", "credit"}
+
+
 def test_a_card_payment_with_no_bank_debit_behind_it_still_needs_adding():
     rows = [_row("credit", NOON, 500_000, "CREDIT_CARD", -500_000, "Credit Card Bill Payment")]
     assert S.own_card_payment_pairs(rows) == set()
