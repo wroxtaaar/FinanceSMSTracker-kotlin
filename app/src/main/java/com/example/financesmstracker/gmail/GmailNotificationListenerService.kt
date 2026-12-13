@@ -274,6 +274,10 @@ class GmailNotificationListenerService : NotificationListenerService() {
 
         if (CardBillPaymentNotificationParser.parse(title, payloadText, null, null) == null) {
             Log.d(TAG, "CRED notification is not a supported card bill payment")
+            com.example.financesmstracker.receiver.SmsHandlingLog.record(
+                applicationContext, "CRED notification: " + (title ?: "-"), payloadText ?: "",
+                "Not read as a card bill payment"
+            )
             return
         }
 

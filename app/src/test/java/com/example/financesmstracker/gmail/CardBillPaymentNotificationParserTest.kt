@@ -48,4 +48,19 @@ class CardBillPaymentNotificationParserTest {
 
         assertNull(result)
     }
+
+    @Test
+    fun parsesBankNamedWithTrailingBank() {
+        val result = CardBillPaymentNotificationParser.parse(
+            "paid instantly to Axis Bank",
+            "that was fast: payment of ₹9,503.31 on your Axis Bank credit card XXXX-1175 has been processed. tap to check your latest bank balance.",
+            null,
+            null
+        )
+
+        assertNotNull(result)
+        assertEquals(950331L, result!!.amountPaise)
+        assertEquals("AXIS", result.cardBank)
+        assertEquals("1175", result.cardLastFour)
+    }
 }

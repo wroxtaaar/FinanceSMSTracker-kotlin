@@ -60,6 +60,24 @@ internal object CardBillNotificationHandler {
                 status = EvidenceStatus.UNMATCHED
             )
 
+            // The bank's own SMS may already have recorded this payment: do not count it twice.
+            com.example.financesmstracker.transfer.CardPaymentMatch.findExisting(
+                candidates = repository.getTransactionsByAmount(parsed.amountPaise),
+                amountPaise = parsed.amountPaise,
+                last4 = parsed.cardLastFour,
+                bank = parsed.cardBank,
+                aroundMs = sbn.postTime,
+                onlyManual = false,
+                confirmationsAreOnePayment = true
+            )?.let {
+                com.example.financesmstracker.receiver.SmsHandlingLog.record(
+                    context, "CRED notification: " + (title ?: "-"), content,
+                    "Matched a card payment already recorded (row ${it.id}); no new row"
+                )
+                dismiss()
+                return
+            }
+
             val evidenceId = repository.insertSourceEvidence(evidence)
             if (evidenceId == -1L) {
                 Log.d(TAG, "Duplicate CRED card bill evidence skipped")
@@ -101,6 +119,10 @@ internal object CardBillNotificationHandler {
                 FinanceSyncBridge.enqueueCanonical(context, canonical)
             }
 
+            com.example.financesmstracker.receiver.SmsHandlingLog.record(
+                context, "CRED notification: " + (title ?: "-"), content,
+                "Card payment saved: CREDIT ${parsed.cardBank} card ${parsed.cardLastFour} (row $rowId)"
+            )
             Log.i(
                 TAG,
                 "Card bill payment applied: card=${parsed.cardBank}-${parsed.cardLastFour}, amount=${parsed.amountPaise}"

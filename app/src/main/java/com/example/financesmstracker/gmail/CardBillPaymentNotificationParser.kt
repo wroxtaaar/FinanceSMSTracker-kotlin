@@ -67,7 +67,9 @@ object CardBillPaymentNotificationParser {
     }
 
     private fun normalizeBank(raw: String): String? {
-        return when (raw.trim().lowercase()) {
+        // "Axis Bank credit card" names the bank with a trailing "Bank"; "SBI Card" likewise.
+        val name = raw.trim().lowercase().replace(Regex("""\s+(?:bank|card)$"""), "")
+        return when (name) {
             "sbi" -> "SBI"
             "axis" -> "AXIS"
             "hdfc" -> "HDFC"
