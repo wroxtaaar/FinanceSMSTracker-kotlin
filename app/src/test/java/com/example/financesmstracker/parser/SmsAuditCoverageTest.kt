@@ -164,6 +164,16 @@ class CardPaymentWordingsTest {
     private fun pay(sender: String, body: String) = CardBillPaymentSmsParser.parse(sender, body)
 
     @Test
+    fun hdfcSettlementNoticeIsACardPaymentMarkedAsSettlement() {
+        val p = pay("JM-HDFCBK-S", "HDFC Bank Cardmember, Online Payment of Rs.8191 vide Ref# NN99F6000 was credited to your card ending 5304 On 13/DEC/2026_value Date 13/DEC/2026")!!
+        assertEquals(819_100L, p.amountPaise)
+        assertEquals("HDFC", p.cardBank)
+        assertEquals("5304", p.cardLastFour)
+        assertEquals("NN99F6000", p.reference)
+        assertEquals(true, p.isSettlement)
+    }
+
+    @Test
     fun iciciVisaMoneyTransferPayment() {
         val p = pay("TM-ICICIB", "Dear Customer, Payment of INR 5000 for your ICICI Bank Credit Card Account XX1012 has been received through Visa Money Transfer on 10-FEB-23. Thank you.")!!
         assertEquals(500_000L, p.amountPaise)

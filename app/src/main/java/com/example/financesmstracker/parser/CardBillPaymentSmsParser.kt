@@ -15,7 +15,12 @@ data class CardBillPaymentSms(
     val cardLastFour: String?,
     val paymentMethod: PaymentMethod,
     val reference: String?,
-    val confidence: Float = 0.98f
+    val confidence: Float = 0.98f,
+    /**
+     * True for a card's later "was credited to your card" notice (HDFC "Online Payment of Rs.X vide Ref# … was credited to
+     * your card ending 5304"): it usually settles a payment the card already confirmed once, so it is not a new credit.
+     */
+    val isSettlement: Boolean = false
 )
 
 object CardBillPaymentSmsParser {
@@ -33,6 +38,8 @@ object CardBillPaymentSmsParser {
 
     private val walletCardPayment = Regex("""(?is)\bpayment\s+of\b.{0,30}\breceived\s+for\s+your\b.{0,40}\bcard\s+ending""")
 
+    private val settlementNotice = Regex("""(?is)\bpayment\s+of\b.{0,60}\bwas\s+credited\s+to\s+your\s+card\s+ending""")
+
     private val bankRegexes = listOf(
         "HDFC" to Regex("""(?i)\bHDFC(?:\s*Bank)?\b"""),
         "AXIS" to Regex("""(?i)\bAxis(?:\s+Bank)?\b"""),
@@ -43,7 +50,7 @@ object CardBillPaymentSmsParser {
     )
 
     private val referenceRegex = Regex(
-        """(?i)\b(?:ref(?:erence)?|txn(?:action)?\s+ref(?:erence)?|transaction\s+id)\s*(?:no\.?|number|:)\s*([A-Za-z0-9-]{6,})\b"""
+        """(?i)\b(?:ref(?:erence)?|txn(?:action)?\s+ref(?:erence)?|transaction\s+id)\s*(?:no\.?|number|:|#)\s*([A-Za-z0-9-]{6,})\b"""
     )
 
     fun parse(sender: String?, messageBody: String): CardBillPaymentSms? {
@@ -53,7 +60,8 @@ object CardBillPaymentSmsParser {
         val lower = text.lowercase()
         val mentionsCard = Regex("""\bcredit\s+card\b""").containsMatchIn(lower) ||
             Regex("""\bsbi\s+card\b""").containsMatchIn(lower) ||
-            walletCardPayment.containsMatchIn(lower)
+            walletCardPayment.containsMatchIn(lower) ||
+            settlementNotice.containsMatchIn(lower)
         if (!mentionsCard) return null
         if (lower.contains("cashback")) return null // a reward credit, handled by CashbackSmsParser
 
@@ -68,7 +76,8 @@ object CardBillPaymentSmsParser {
             Regex("""(?is)\bpayment\s+of\b.{0,80}\bcredit\s+card\b.{0,60}\bhas\s+been\s+received\b""").containsMatchIn(lower) ||
             Regex("""(?is)\breceived\s+payment\b.{0,160}\bcredited\s+to\s+your\s+sbi\s+card\b""").containsMatchIn(lower) ||
             Regex("""(?is)\bthank\s+you\s+for\s+your\s+payment\b.{0,80}\bcredit\s+card\b""").containsMatchIn(lower) ||
-            walletCardPayment.containsMatchIn(lower)
+            walletCardPayment.containsMatchIn(lower) ||
+            settlementNotice.containsMatchIn(lower)
 
         if (!destinationPaymentSignal && !otherWording) return null
 
@@ -103,7 +112,8 @@ object CardBillPaymentSmsParser {
             cardBank = bank,
             cardLastFour = lastFour,
             paymentMethod = method,
-            reference = referenceRegex.find(text)?.groupValues?.getOrNull(1)
+            reference = referenceRegex.find(text)?.groupValues?.getOrNull(1),
+            isSettlement = settlementNotice.containsMatchIn(lower)
         )
     }
 

@@ -42,6 +42,29 @@ object CardBillPaymentRecorder {
                 confirmationsAreOnePayment = true
             )?.let { return "Matched a card payment already recorded (row ${it.id}); no new row" }
 
+            // A later settlement notice for a payment the card already confirmed is not another credit. Equal payments
+            // are still told apart by the bank: only when your bank accounts show no more debits of that amount than
+            // the card already has credits is this notice the same payment again.
+            if (parsed.isSettlement) {
+                val sameAmount = repository.getTransactionsByAmount(parsed.amountPaise)
+                val credits = com.example.financesmstracker.transfer.CardPaymentMatch.findAll(
+                    candidates = sameAmount,
+                    amountPaise = parsed.amountPaise,
+                    last4 = parsed.cardLastFour,
+                    aroundMs = timestamp,
+                    bank = parsed.cardBank
+                )
+                val debits = sameAmount.count {
+                    it.transactionType == TransactionType.DEBIT &&
+                        it.accountType == com.example.financesmstracker.parser.AccountType.BANK_ACCOUNT &&
+                        kotlin.math.abs(it.timestamp - timestamp) <=
+                        com.example.financesmstracker.transfer.CardPaymentMatch.WINDOW_MS
+                }
+                if (credits.isNotEmpty() && debits <= credits.size) {
+                    return "Settlement notice for a payment already recorded (row ${credits.first().id}); no new row"
+                }
+            }
+
             // The same words ("Payment of INR 10000 has been received towards your ... card on 13-12-26") are sent
             // for every equal payment that day, so the text alone cannot tell two payments apart: the time joins the
             // key. A re-read of the same message has the same time, and the older text-only key still counts.
