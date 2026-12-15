@@ -99,6 +99,31 @@ internal fun MainActivity.setupExpenseSelection() {
             }
         }.start()
     }
+    // Two credits that are one payment reported twice (the card's instant notice and its later settlement notice, or
+    // two apps): keep one, drop the other, so the card's Bill is lowered once.
+    val mergeButton = findViewById<Button>(R.id.selectionMergeCredits)
+    mergeButton.setOnClickListener {
+        val (keep, drop) = CardPaymentPairLogic.mergeCandidate(adapter.selectedTransactions()) ?: return@setOnClickListener
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Merge into one payment?")
+            .setMessage(
+                "These two credits are the same ${rupees(keep.amountPaise.toLong())} payment to the same card. " +
+                    "Keep the one named \"${keep.merchantName ?: "Unknown payee"}\" and remove the other?"
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Merge") { _, _ ->
+                if (repository.voidTransaction(drop.id) > 0) {
+                    FinanceSyncBridge.enqueueVoidedTransaction(this, drop.id)
+                    ExpenseMissingCache.remove(this, setOf(oracleIdOf(drop)))
+                    adapter.setMissing(ExpenseMissingCache.all(this))
+                }
+                adapter.clearSelection()
+                loadTransactions()
+                refreshExpenseMissing()
+                Toast.makeText(this, "Merged: counted once", Toast.LENGTH_SHORT).show()
+            }
+            .show()
+    }
     pairButton.setOnClickListener {
         val pair = CardPaymentPairLogic.candidate(adapter.selectedTransactions()) ?: return@setOnClickListener
         val debitId = oracleIdOf(pair.first)
@@ -137,6 +162,8 @@ internal fun MainActivity.setupExpenseSelection() {
         if (n > 0) refreshAddLabel()
         pairAlready = false
         refreshPairButton()
+        mergeButton.visibility =
+            if (CardPaymentPairLogic.mergeCandidate(adapter.selectedTransactions()) != null) View.VISIBLE else View.GONE
     }
     findViewById<Button>(R.id.selectionAddToExpense).setOnClickListener {
         val chosen = adapter.selectedTransactions()

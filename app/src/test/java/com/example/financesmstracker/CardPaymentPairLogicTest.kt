@@ -41,4 +41,28 @@ class CardPaymentPairLogicTest {
         assertEquals("Pair", CardPaymentPairLogic.buttonText(false))
         assertEquals("Unpair", CardPaymentPairLogic.buttonText(true))
     }
+
+    @Test
+    fun twoCreditsOfOnePaymentCanBeMergedKeepingTheNamedOne() {
+        val named = credit.copy(id = 10, merchantName = "Credit Card Bill Payment", timestamp = 5L)
+        val unnamed = credit.copy(id = 11, merchantName = null, timestamp = 1L)
+        val merge = CardPaymentPairLogic.mergeCandidate(listOf(unnamed, named))
+        assertNotNull(merge)
+        assertEquals(10L, merge!!.first.id)
+        assertEquals(11L, merge.second.id)
+    }
+
+    @Test
+    fun withNoNameDifferenceTheEarlierCreditIsKept() {
+        val merge = CardPaymentPairLogic.mergeCandidate(listOf(credit.copy(id = 20, timestamp = 9L), credit.copy(id = 21, timestamp = 3L)))
+        assertEquals(21L, merge!!.first.id)
+    }
+
+    @Test
+    fun creditsOnDifferentCardsOrAmountsOrADebitCannotBeMerged() {
+        assertNull(CardPaymentPairLogic.mergeCandidate(listOf(credit, credit.copy(id = 3, accountLastFour = "9999"))))
+        assertNull(CardPaymentPairLogic.mergeCandidate(listOf(credit, credit.copy(id = 3, amountPaise = 5))))
+        assertNull(CardPaymentPairLogic.mergeCandidate(listOf(credit, debit)))
+        assertNull(CardPaymentPairLogic.mergeCandidate(listOf(credit)))
+    }
 }
