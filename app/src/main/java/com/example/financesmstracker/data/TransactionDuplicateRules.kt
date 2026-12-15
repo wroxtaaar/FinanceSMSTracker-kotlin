@@ -86,6 +86,9 @@ object TransactionDuplicateRules {
         value?.trim()
             ?.takeIf { it.isNotEmpty() && !it.equals("null", true) && !it.equals("none", true) && it != "-" }
             ?.uppercase()
+            // The SMS pads names ("Mr  ISRAR"), the e-mail does not ("Mr ISRAR"): spacing and punctuation are not a different shop.
+            ?.replace(Regex("[^A-Z0-9]"), "")
+            ?.takeIf { it.isNotEmpty() }
 
     /** Both rows name a merchant and the names match: positive evidence, not just "no contradiction". */
     fun merchantsAgree(first: String?, second: String?): Boolean =

@@ -22,4 +22,10 @@ class MerchantRulesTest {
     fun truncatedAndRecasedNamesAgree() {
         assertTrue(TransactionDuplicateRules.merchantsAgree("AKHILESH KU", "akhilesh kumar"))
     }
+
+    @Test
+    fun paddedAndUnpaddedSpellingsOfOneNameAreTheSameShop() {
+        assertTrue(TransactionDuplicateRules.merchantsCompatible("Mr  ISRAR", "Mr ISRAR"))
+        assertTrue(TransactionDuplicateRules.merchantsAgree("Mr  ISRAR", "MR ISRAR"))
+    }
 }
