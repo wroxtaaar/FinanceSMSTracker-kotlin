@@ -142,7 +142,7 @@ def test_an_add_with_everything_saved_is_one_write(net, tmp_path, monkeypatch):
     logins, reads = net.logins, len(net.reads)
     out = S.add_expense(["sms:one"], "chai", "g1", "a")
     assert out["status"] == "ok"
-    assert net.logins == logins and len(net.reads) == reads  # nothing re-read, nobody signed in again
+    assert net.logins == logins and len(net.reads) == reads + 1  # only the read-back of the saved entry; nobody signed in again
     assert len(net.writes) == 1
 
 

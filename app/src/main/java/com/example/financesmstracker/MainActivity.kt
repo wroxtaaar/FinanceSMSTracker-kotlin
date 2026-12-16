@@ -73,7 +73,11 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var textViewSplitwiseReceivable: TextView
     internal lateinit var textViewSplitwiseDifference: TextView
     internal lateinit var textViewEmiNote: TextView
-    internal lateinit var textViewCardBills: TextView
+    internal lateinit var billsPanel: View
+    internal lateinit var textViewBillsDue: TextView
+    internal lateinit var textViewBillsWhen: TextView
+    internal lateinit var textViewBillsActive: TextView
+    internal lateinit var textViewBillsEmi: TextView
     internal lateinit var buttonOracleSettings: Button
     internal lateinit var buttonGmailSync: Button
     internal lateinit var gmailSyncStatus: View
@@ -210,7 +214,11 @@ class MainActivity : AppCompatActivity() {
         textViewSplitwiseDifference = findViewById(R.id.textViewSplitwiseDifference)
         renderSplitwiseDifference() // show the last known comparison immediately, before any refresh
         textViewEmiNote = findViewById(R.id.textViewEmiNote)
-        textViewCardBills = findViewById(R.id.textViewCardBills)
+        billsPanel = findViewById(R.id.billsPanel)
+        textViewBillsDue = findViewById(R.id.textViewBillsDue)
+        textViewBillsWhen = findViewById(R.id.textViewBillsWhen)
+        textViewBillsActive = findViewById(R.id.textViewBillsActive)
+        textViewBillsEmi = findViewById(R.id.textViewBillsEmi)
         buttonOracleSettings = findViewById(R.id.buttonOracleSettings)
         buttonGmailSync = findViewById(R.id.buttonGmailSync)
         gmailSyncStatus = findViewById(R.id.gmailSyncStatus)

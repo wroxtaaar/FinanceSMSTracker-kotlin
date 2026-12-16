@@ -64,19 +64,16 @@ internal fun MainActivity.renderCardBillTotals() {
     val nextDue = cardAccounts
         .filter { it.billBalanceMinor > 0 && meta.dueDay(it.id) in 1..31 }
         .minOfOrNull { HomeFormat.daysUntilDue(meta.dueDay(it.id), now) }
-    val first = buildString {
-        if (total.billMinor > 0) {
-            append("Card bills due ").append(formatMinor(total.billMinor))
-            nextDue?.let { append(" · ").append(HomeFormat.dueLabel(it)) }
-        }
+    fun show(view: TextView, text: String?) {
+        view.text = text.orEmpty()
+        view.visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
     }
-    val second = buildList {
-        if (total.activeMinor > 0) add("Active spend ${formatMinor(total.activeMinor)}")
-        if (total.emiHeldMinor > 0) add("EMIs ${formatMinor(total.emiHeldMinor)}")
-    }.joinToString(" · ")
-    val text = listOf(first, second).filter { it.isNotEmpty() }.joinToString("\n")
-    textViewCardBills.text = text
-    textViewCardBills.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+    show(textViewBillsDue, if (total.billMinor > 0) formatMinor(total.billMinor) else null)
+    show(textViewBillsWhen, if (total.billMinor > 0) nextDue?.let { HomeFormat.dueLabel(it) } else null)
+    show(textViewBillsActive, if (total.activeMinor > 0) "Active spend ${formatMinor(total.activeMinor)}" else null)
+    show(textViewBillsEmi, if (total.emiHeldMinor > 0) "EMIs ${formatMinor(total.emiHeldMinor)}" else null)
+    billsPanel.visibility =
+        if (total.billMinor > 0 || total.activeMinor > 0 || total.emiHeldMinor > 0) View.VISIBLE else View.GONE
 }
 
 internal fun MainActivity.cardMeta() = CardMeta(getSharedPreferences("card_meta", Context.MODE_PRIVATE))

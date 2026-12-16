@@ -1,4 +1,5 @@
 """Ledger <-> Expense app bridge (synthetic data only; no network)."""
+import pytest
 from app import db
 from app import ledger as L
 from app import expense_check as S
@@ -87,6 +88,7 @@ def test_add_then_check_end_to_end_with_a_fake_expense(tmp_path, monkeypatch):
         else [{"id": ME, "name": "Me", "isUser": True}, {"id": DAD, "name": "Dad", "isUser": True}] if coll == "people"
         else [{**r, "id": r["id"]} for r in store.values() if not r.get("deleted")]))
     monkeypatch.setattr(S, "_upsert", lambda s, h, rec, deleted=False, coll="expenses": store.__setitem__(rec["id"], {**rec, "deleted": deleted}))
+    monkeypatch.setattr(S, "_landed", lambda s, coll, rid: rid in store and not store[rid].get("deleted"))
 
     assert [m["id"] for m in S.check()["missing"]] == ["sms:2", "sms:1", "sms:0"]
     S.add_expense(["sms:0", "sms:1"], "chai\nsamosa", "g1", ME)
@@ -341,3 +343,22 @@ def test_pairing_by_hand_is_stored_checked_and_undone():
     assert S.card_payment_pairs()["pairs"] == [{"debitId": "sms:bank", "creditId": "sms:other"}]
     S.unpair_card_payment("sms:other")
     assert S.card_payment_pairs()["pairs"] == []
+
+
+def test_an_add_that_did_not_land_in_expense_is_an_error_and_links_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "expense.db"))
+    db.init_db()
+    _configure(monkeypatch)
+    L.set_balance("axis", "Axis", "INR", "BANK_ACCOUNT", "AXIS", "1111", 1_000_000)
+    L.set_manual_splitwise_total("INR", 0)
+    L.sync_transaction(sms_debit(ts=NOON, amount=25_000, id="sms:0"))
+    L.rebuild_manual_splitwise_total()
+    monkeypatch.setattr(S, "_login", lambda s: {})
+    monkeypatch.setattr(S, "_records", lambda s, h, coll: (
+        [{"id": "g1", "name": "Ghar", "members": [ME, DAD]}] if coll == "groups"
+        else [{"id": ME, "name": "Me", "isUser": True}, {"id": DAD, "name": "Dad", "isUser": True}] if coll == "people" else []))
+    monkeypatch.setattr(S, "_upsert", lambda *a, **k: None)  # accepted, but nothing is kept
+    monkeypatch.setattr(S, "_landed", lambda s, coll, rid: False)
+    with pytest.raises(S.ExpenseError):
+        S.add_expense(["sms:0"], "chai", "g1", ME)
+    assert S.link_info("sms:0")["linked"] is False

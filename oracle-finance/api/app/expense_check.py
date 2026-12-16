@@ -471,6 +471,11 @@ def _fetch_record(s, coll, record_id):
     return None
 
 
+def _landed(s, coll, record_id):
+    """Whether Expense really holds this record now (read back after a write)."""
+    return _fetch_record(s, coll, record_id) is not None
+
+
 def _log_activity(s, kind, coll, before, now_ms, after=None):
     """One Activity entry ("edited" / "deleted") in the format the Expense app writes itself. Never breaks the caller."""
     try:
@@ -892,6 +897,8 @@ def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None, b
     coll = "settlements" if kind == "payment" else "expenses"
     before = _fetch_record(s, coll, record["id"]) if replaced else None
     _authed(s, lambda h: _upsert(s, h, record, coll=coll))
+    if not _landed(s, coll, record["id"]):  # never say "added" (or remember a link) for a write that did not land
+        raise ExpenseError("Expense did not keep the entry. Nothing was linked; try again.")
     if before:
         _log_activity(s, "edit", coll, before, now_ms, after=record)
     if kind == "expense" and not old_ids and not replaced:  # a brand-new expense: show it in the local copy straight away
