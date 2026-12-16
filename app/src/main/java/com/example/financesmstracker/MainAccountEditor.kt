@@ -2,6 +2,7 @@ package com.example.financesmstracker
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.widget.ProgressBar
+import com.example.financesmstracker.ui.CardBills
 import com.example.financesmstracker.ui.HomeFormat
 import android.graphics.Color
 import android.text.InputType
@@ -190,7 +191,9 @@ private fun MainActivity.renderCardSummary(
         val usedPercent = HomeFormat.utilisationPercent(used, limitMinor)
         container.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
-            progress = usedPercent
+            // Solid = the Bill, lighter = all of the limit in use (Active spend and EMIs).
+            progress = HomeFormat.utilisationPercent(billsOf(group, meta).billMinor, limitMinor)
+            secondaryProgress = usedPercent
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8))
         })
         usage = HomeFormat.limitLine(
@@ -217,6 +220,14 @@ private fun MainActivity.renderCardSummary(
                 showRemainingLimit()
             )
         }
+    }
+
+    // Bill / Active spend of this card (or of the shared limit), read-only, above the editable boxes.
+    billsOf(group, meta).line { formatMinor(it) }?.let { line ->
+        container.addView(caption(line).apply {
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(4), 0, 0)
+        })
     }
 
     var dueText: String? = null
@@ -364,7 +375,19 @@ private fun MainActivity.showCreditCardsDialog(accounts: List<OracleAccount>, ti
 
     fun renderSummaries() = rows.forEach { renderCardSummary(it.summary, it.account, accounts, meta) }
 
+    val total = accounts.groupBy { meta.groupOf(it.id) ?: it.id }.values
+        .map { billsOf(it, meta) }.fold(CardBills(0, 0, 0), CardBills::plus)
     val scrollView = dialogContent {
+        if (total.billMinor > 0 || total.activeMinor > 0) {
+            addView(TextView(context).apply {
+                text = "Total bill due ${formatMinor(total.billMinor)}" +
+                    (if (total.activeMinor > 0) "\nActive spend ${formatMinor(total.activeMinor)}" else "") +
+                    (if (total.emiHeldMinor > 0) " · EMIs ${formatMinor(total.emiHeldMinor)}" else "")
+                textSize = 15f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(dp(4), dp(4), dp(4), dp(10))
+            })
+        }
         rows.forEach { row ->
             addView(tile {
                 // Tap the name to set the limit, due day and shared limit.

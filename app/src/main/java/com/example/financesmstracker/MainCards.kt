@@ -11,6 +11,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import com.example.financesmstracker.integration.EmiNote
 import com.example.financesmstracker.integration.OracleAccount
+import com.example.financesmstracker.ui.CardBills
 import com.example.financesmstracker.ui.HomeFormat
 import com.google.android.material.color.MaterialColors
 
@@ -44,6 +45,40 @@ private fun MainActivity.chooseCardDisplay(groupKey: String, title: String) {
         .show()
 }
 
+/** Bill / Active spend / EMI-held limit of one limit group (cards that share a limit are one group). */
+internal fun MainActivity.billsOf(group: List<OracleAccount>, meta: CardMeta): CardBills {
+    val available = meta.availableMinor(group.first().id, group.sumOf { it.balanceMinor })
+    val limit = meta.limitMinor(group.first().id)
+    return CardBills.of(
+        group.map { it.billBalanceMinor }, group.map { it.balanceMinor },
+        if (limit > 0 && available != null) (limit - available).coerceAtLeast(0L) else null
+    )
+}
+
+/** The home line under the stats: what is still due across ALL cards, so nobody adds the cards up by hand. */
+internal fun MainActivity.renderCardBillTotals() {
+    val meta = cardMeta()
+    val groups = cardAccounts.groupBy { meta.groupOf(it.id) ?: it.id }.values
+    val total = groups.map { billsOf(it, meta) }.fold(CardBills(0, 0, 0), CardBills::plus)
+    val now = System.currentTimeMillis()
+    val nextDue = cardAccounts
+        .filter { it.billBalanceMinor > 0 && meta.dueDay(it.id) in 1..31 }
+        .minOfOrNull { HomeFormat.daysUntilDue(meta.dueDay(it.id), now) }
+    val first = buildString {
+        if (total.billMinor > 0) {
+            append("Card bills due ").append(formatMinor(total.billMinor))
+            nextDue?.let { append(" · ").append(HomeFormat.dueLabel(it)) }
+        }
+    }
+    val second = buildList {
+        if (total.activeMinor > 0) add("Active spend ${formatMinor(total.activeMinor)}")
+        if (total.emiHeldMinor > 0) add("EMIs ${formatMinor(total.emiHeldMinor)}")
+    }.joinToString(" · ")
+    val text = listOf(first, second).filter { it.isNotEmpty() }.joinToString("\n")
+    textViewCardBills.text = text
+    textViewCardBills.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+}
+
 internal fun MainActivity.cardMeta() = CardMeta(getSharedPreferences("card_meta", Context.MODE_PRIVATE))
 
 /**
@@ -52,6 +87,7 @@ internal fun MainActivity.cardMeta() = CardMeta(getSharedPreferences("card_meta"
  * day set stay out of it.
  */
 internal fun MainActivity.renderCardCarousel() {
+    renderCardBillTotals()
     val meta = cardMeta()
     val groups = cardAccounts
         .groupBy { meta.groupOf(it.id) ?: it.id }
@@ -121,6 +157,8 @@ private fun MainActivity.homeCardTile(group: List<OracleAccount>, meta: CardMeta
         else -> null
     }
     val urgent = pending != null && HomeFormat.dueIsUrgent(pending.second)
+    val bills = billsOf(group, meta)
+    val billLine = bills.line { formatMinor(it) }
 
     val barColor = when {
         usedPercent >= 80 -> Color.parseColor("#D64545")
@@ -158,14 +196,18 @@ private fun MainActivity.homeCardTile(group: List<OracleAccount>, meta: CardMeta
         if (limit > 0) {
             addView(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 100
-                progress = usedPercent
+                // Solid = the Bill (due on the due date); lighter = everything used of the limit (Active spend and EMIs).
+                progress = HomeFormat.utilisationPercent(bills.billMinor, limit)
+                secondaryProgress = usedPercent
                 progressTintList = ColorStateList.valueOf(barColor)
+                secondaryProgressTintList = ColorStateList.valueOf(Color.argb(0x66, Color.red(barColor), Color.green(barColor), Color.blue(barColor)))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(6)
                 ).apply { topMargin = dp(8) }
             })
         }
-        addView(caption(usage).apply { setPadding(0, dp(4), 0, 0) })
+        billLine?.let { addView(caption(it).apply { setPadding(0, dp(4), 0, 0); setTypeface(typeface, Typeface.BOLD) }) }
+        addView(caption(usage).apply { setPadding(0, dp(2), 0, 0) })
     }
     AppTheme.styleCardTile(built)
     return built

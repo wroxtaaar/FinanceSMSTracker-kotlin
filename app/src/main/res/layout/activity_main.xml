@@ -290,6 +290,15 @@
             android:background="?attr/heroRuleBottom" />
 
         <TextView
+            android:id="@+id/textViewCardBills"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textColor="?attr/heroText"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/textViewEmiNote"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
