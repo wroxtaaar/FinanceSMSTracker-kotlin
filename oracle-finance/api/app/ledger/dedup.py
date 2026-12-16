@@ -590,6 +590,10 @@ def reconcile_duplicate_transaction(transaction_id):
                 candidate_ref = normalize_reference(c["reference"])
                 if candidate_ref and candidate_ref != tx_ref:
                     continue
+                # Only an exact RRN may reach across days. A row with no RRN is the same payment only when it
+                # happened about the same time (an older payment of the same amount is a different payment).
+                if candidate_ref != tx_ref and abs(int(tx["timestamp"]) - int(c["timestamp"])) > 86_400_000:
+                    continue
                 if tx["currency"] != c["currency"] or not _same_amount(tx, c):
                     continue
                 if tx["type"] != c["type"]:

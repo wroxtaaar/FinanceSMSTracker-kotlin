@@ -769,3 +769,35 @@ def test_a_card_credit_filed_under_the_first_four_digits_moves_to_its_card():
     with connection() as conn:
         assert conn.execute("SELECT account_last4 FROM transactions WHERE id='sms:icici-credit'").fetchone()[0] == "8001"
     assert repair_card_prefix_digits() == 0
+
+
+def test_a_referenced_email_is_not_a_copy_of_an_older_payment_of_the_same_amount_without_a_reference():
+    from app.ledger import repair_duplicate_transactions, sync_transaction
+
+    class T:
+        def __init__(self, id, reference, timestamp):
+            self.id = id
+            self.amountMinor = 2_000_000
+            self.currency = "INR"
+            self.type = "CREDIT"
+            self.paymentMethod = "UPI"
+            self.accountType = "BANK_ACCOUNT"
+            self.bank = "AXIS"
+            self.merchantOrPayee = "SATYAM GU"
+            self.accountLast4 = "3370"
+            self.reference = reference
+            self.timestamp = timestamp
+            self.category = "TRANSFER"
+            self.confidence = 0.99
+
+    set_balance("older-same-amount", "Axis 3370", "INR", "BANK_ACCOUNT", "AXIS", "3370", 0)
+    day = 86_400_000
+    sync_transaction(T("sms-oct", None, 1_800_000_000_000))                      # an old ₹20,000, no RRN
+    sync_transaction(T("gmail:dec", "UPI/CR/611111111111/SATYAM", 1_800_000_000_000 + 56 * day + 60_000))
+    from app.ledger.dedup import reconcile_duplicate_transaction
+    assert reconcile_duplicate_transaction("gmail:dec") is None
+
+    with connection() as conn:
+        rows = {r["id"]: r["duplicate_of"] for r in conn.execute("SELECT id, duplicate_of FROM transactions")}
+    assert rows["sms-oct"] is None
+    assert rows["gmail:dec"] != "sms-oct"
