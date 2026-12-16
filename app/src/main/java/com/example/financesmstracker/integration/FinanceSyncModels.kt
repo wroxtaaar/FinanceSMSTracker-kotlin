@@ -142,7 +142,9 @@ data class ExpenseLink(
     val split: Boolean = false,
     val parts: List<ExpensePart> = emptyList(),
     val allocatedMinor: Long = 0,
-    val amountMinor: Long = 0
+    val amountMinor: Long = 0,
+    /** Why this transaction is not offered to Expense (or is not shown as missing), in plain words. */
+    val note: String? = null
 ) {
     companion object {
         fun parse(json: JSONObject): ExpenseLink {
@@ -169,7 +171,8 @@ data class ExpenseLink(
                     )
                 },
                 allocatedMinor = json.optLong("allocatedMinor", 0),
-                amountMinor = json.optLong("amountMinor", 0)
+                amountMinor = json.optLong("amountMinor", 0),
+                note = text("note")
             )
         }
     }

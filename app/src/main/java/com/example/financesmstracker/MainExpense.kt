@@ -296,6 +296,12 @@ internal fun MainActivity.setupExpenseButtons(dialogView: View, tx: Transaction,
     fun render(link: ExpenseLink) {
         latest = link
         if (link.linked) ExpenseLinkedCache.markLinked(this, listOf(id)) else ExpenseLinkedCache.markUnlinked(this, listOf(id))
+        if (link.configured && !link.linked && link.note != null) {
+            // Say why there is no dot / no Add button instead of leaving it unexplained.
+            skip.visibility = View.VISIBLE
+            skip.isEnabled = false
+            skip.text = "Expense: " + link.note
+        }
         if (!link.configured || !link.eligible) return
         val job = ExpensePendingQueue.find(this, listOf(tx.id))
         add.visibility = View.VISIBLE

@@ -530,6 +530,27 @@ def _canonical_row(transaction_id):
         return dict(row) if row else None
 
 
+def _why_not_eligible(row):
+    """One plain sentence for a row the phone is not asked to add to Expense (shown on the transaction screen)."""
+    from .ledger import is_internal_transfer_transaction
+    from .ledger.common import is_provisional_row
+    category = str(row["category"] or "").strip().upper()
+    if str(row["account_type"] or "").upper() not in ("BANK_ACCOUNT", "CREDIT_CARD"):
+        return "Not a bank or card movement"
+    if is_internal_transfer_transaction(row["id"]):
+        return "Counted as a move between your own accounts"
+    if is_provisional_row(row):
+        return "Waiting for its account details"
+    if category in ("SALARY", "CASHBACK") and str(row["type"] or "").upper() == "CREDIT":
+        return "Kept out of Expense because it is " + category.lower()
+    if category == "OTHER":
+        return "Kept out of Expense because its category is Other"
+    with connection() as conn:
+        if conn.execute("SELECT 1 FROM card_payment_pairs WHERE debit_id=? OR credit_id=?", (row["id"], row["id"])).fetchone():
+            return "Paired with a card bill payment"
+    return "Not counted toward Splitwise"
+
+
 def link_info(transaction_id, currency="INR"):
     """Local state for one transaction: can it be added, is it already, was it skipped."""
     row = _canonical_row(transaction_id)
@@ -542,6 +563,10 @@ def link_info(transaction_id, currency="INR"):
     out["payment"] = False
     if not out["eligible"] and tid in payment_rows(currency, honor_other=False):
         out["eligible"] = out["payment"] = True
+    if not out["eligible"]:
+        out["note"] = _why_not_eligible(row)
+    elif int(row["timestamp"]) < track_from_ms(settings()["from"]):
+        out["note"] = "Older than the date Expense tracking starts from"
     with connection() as conn:
         link = conn.execute("SELECT * FROM expense_links WHERE transaction_id=?", (tid,)).fetchone()
         out["handled"] = conn.execute(
