@@ -8,10 +8,13 @@ class SmsParserManager {
         IndusIndSmsParser(),
         HsbcSmsParser(),
         SbiCardSmsParser(),
+        BankAccountSmsParser(),
         GenericSmsParser()
     )
 
-    fun parse(sender: String, messageBody: String): ParserResult {
+    fun parse(sender: String, rawMessageBody: String): ParserResult {
+        // Some senders style their text with mathematical letters ("𝗌𝗉𝖾𝗇𝗍 𝗈𝗇"); fold them to plain letters first.
+        val messageBody = java.text.Normalizer.normalize(rawMessageBody, java.text.Normalizer.Form.NFKC)
         // Hard rejection happens before bank-specific parsing. This is the key
         // safety boundary: a trusted bank sender must not override an OTP,
         // promotion, future/failed payment, or informational message.

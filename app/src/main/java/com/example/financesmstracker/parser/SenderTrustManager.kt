@@ -61,7 +61,7 @@ object SenderTrustManager {
     /** Notices that quote an amount but move no money: a bill reminder, an EMI conversion offer, a biller change. */
     private val REJECT_NOTICE = Regex(
         """\boverdue\b|yet\s+to\s+receive\s+the\s+payment|withheld\s+due\s+to\s+security|converted\s+to\s+\d+\s*months?\s+emi|\bbiller\b|application\s+no\.?.{0,60}under\s+review|""" +
-            """\b(?:amt|amount)\.?\s+due\b|\btotal\s+due\b|\bmin(?:imum)?\.?\s*due\b""",
+            """\b(?:amt|amount)\.?\s+due\b|\btotal\s+due\b|\bmin(?:imum)?\.?\s*due\b|fetch\s+and\s+pay\s+bill""",
         RegexOption.IGNORE_CASE
     )
 
