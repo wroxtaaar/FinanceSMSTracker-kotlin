@@ -80,8 +80,8 @@ class BankAccountSmsParserTest {
 
     @Test
     fun outwardTransferReceiptsBalanceLinesAndBillNoticesAreNotTransactions() {
-        assertNotAutoRecorded(parse("VM-ICICIB-S", "ICICI BANK NEFT Transaction with reference number IN00000000000000 for Rs. 22050.00 has been credited to the beneficiary account on 01-02-2026 at 10:32:51")
-        assertNotAutoRecorded(parse("VM-INDUSB-S", "Your A/C 2134***12345 has Avl BAL of INR 1,234.56 as on 05/10/25 04:10 AM. Download IndusMobile from PlayStore - IndusInd Bank")
-        assertNotAutoRecorded(parse("AD-SBICRD-S", "Dear Cardholder, you have a new Jio Postpaid Fetch and Pay bill for Rs. 640.00 due by 25-Nov-2026. - SBI Card")
+        assertNotAutoRecorded(parse("VM-ICICIB-S", "ICICI BANK NEFT Transaction with reference number IN00000000000000 for Rs. 22050.00 has been credited to the beneficiary account on 01-02-2026 at 10:32:51"))
+        assertNotAutoRecorded(parse("VM-INDUSB-S", "Your A/C 2134***12345 has Avl BAL of INR 1,234.56 as on 05/10/25 04:10 AM. Download IndusMobile from PlayStore - IndusInd Bank"))
+        assertNotAutoRecorded(parse("AD-SBICRD-S", "Dear Cardholder, you have a new Jio Postpaid Fetch and Pay bill for Rs. 640.00 due by 25-Nov-2026. - SBI Card"))
     }
 }
