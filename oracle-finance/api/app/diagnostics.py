@@ -28,6 +28,7 @@ def report(limit=30):
             "linked": bool(info.get("linked")),
             "handled": bool(info.get("handled")),
             "note": info.get("note") or "",
+            "entry": (f"{info.get('description') or ''} / {info.get('groupId') or ''}" if info.get("linked") else ""),
         })
     return rows
 
@@ -63,5 +64,6 @@ def text(limit=30):
             f"{' dup-of ' + r['duplicate_of'] if r['duplicate_of'] else ''}"
             f" | {'DOT' if r['dot'] else 'no dot'} | addable {'yes' if r['eligible'] else 'no'}"
             f" linked {'yes' if r['linked'] else 'no'} skipped {'yes' if r['handled'] else 'no'}\n"
-            f"  {r['note'] or '-'}\n  id {r['id']}")
+            f"  {r['note'] or '-'}\n"
+            f"{'  entry: ' + r['entry'] + chr(10) if r['entry'] else ''}  id {r['id']}")
     return "\n\n".join(out)

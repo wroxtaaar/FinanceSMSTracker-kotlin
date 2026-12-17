@@ -136,6 +136,16 @@ def _resolve_transaction_row(conn, transaction_id):
         "SELECT * FROM transactions WHERE id=?",
         (str(transaction_id),),
     ).fetchone()
+    if "~" not in str(transaction_id) and not str(transaction_id).startswith("gmail:"):
+        # The phone numbers its rows itself and can hand a new event an id an old row already owns; the server then
+        # keeps the new event as "<id>~<time>". The phone still calls it by the bare id, so the newest such row is
+        # the one it means (the old row belongs to an event the phone no longer has).
+        newer = conn.execute(
+            "SELECT * FROM transactions WHERE id LIKE ? ESCAPE '\\' ORDER BY timestamp DESC LIMIT 1",
+            (str(transaction_id).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "~%",),
+        ).fetchone()
+        if newer is not None and (row is None or int(newer["timestamp"]) > int(row["timestamp"])):
+            row = newer
     visited = set()
     while row and row["duplicate_of"] and row["duplicate_of"] not in visited:
         visited.add(str(row["id"]))

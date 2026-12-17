@@ -383,3 +383,17 @@ def test_the_diagnostics_text_lists_rows(tmp_path, monkeypatch):
     L.sync_transaction(sms_debit(ts=NOON, amount=12_000, id="sms:diag2"))
     from app.diagnostics import text
     assert "sms:diag2" in text() and "120.00" in text()
+
+
+def test_a_row_the_server_renamed_after_an_id_clash_is_found_by_the_phones_bare_id(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "clash.db"))
+    db.init_db()
+    _configure(monkeypatch)
+    L.set_balance("axis", "Axis", "INR", "BANK_ACCOUNT", "AXIS", "1111", 1_000_000)
+    old = sms_debit(ts=NOON - 40 * 86_400_000, amount=25_000, id="465")
+    new = sms_debit(ts=NOON, amount=2_000_000, id="465")   # the phone reused id 465 for a new event
+    L.sync_transaction(old)
+    L.sync_transaction(new)
+    info = S.link_info("465")
+    assert info["transactionId"].startswith("465~")
+    assert "465" in S.missing_ids()["ids"]

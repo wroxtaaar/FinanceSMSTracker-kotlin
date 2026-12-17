@@ -813,6 +813,8 @@ def missing_ids(currency="INR"):
             chunk = missing[start:start + 500]
             aliases += [r["id"] for r in conn.execute(
                 "SELECT id FROM transactions WHERE duplicate_of IN (%s)" % ",".join("?" * len(chunk)), chunk)]
+    # An id the server renamed after a clash ("887~1797...") is known to the phone by its bare id.
+    aliases += [i.split("~", 1)[0] for i in missing if "~" in i and not str(i).startswith("gmail:")]
     out.update(ids=missing + aliases, checkedAgainstExpense=remote is not None)
     return out
 
