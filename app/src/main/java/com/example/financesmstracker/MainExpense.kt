@@ -297,8 +297,8 @@ internal fun MainActivity.setupExpenseButtons(dialogView: View, tx: Transaction,
     fun render(link: ExpenseLink) {
         latest = link
         if (link.linked) ExpenseLinkedCache.markLinked(this, listOf(id)) else ExpenseLinkedCache.markUnlinked(this, listOf(id))
-        if (link.configured && link.note != null && (!link.linked || link.note.startsWith("Filed as a copy"))) {
-            // Say why there is no dot / no Add button instead of leaving it unexplained.
+        if (link.configured && !link.eligible && link.note != null) {
+            // Say why there is no Add button instead of leaving it unexplained.
             skip.visibility = View.VISIBLE
             skip.isEnabled = false
             skip.text = "Expense: " + link.note
@@ -316,7 +316,9 @@ internal fun MainActivity.setupExpenseButtons(dialogView: View, tx: Transaction,
             else -> "Update in Expense"
         }
         skip.visibility = if (link.linked) View.GONE else View.VISIBLE
-        skip.text = if (link.handled) "Skipped · tap to undo" else "Skip: already in Expense / not for Expense"
+        skip.isEnabled = true
+        skip.text = (if (link.handled) "Skipped · tap to undo" else "Skip: already in Expense / not for Expense") +
+            (link.note?.takeIf { !link.linked }?.let { "\n($it)" } ?: "")
         skip.setOnClickListener {
             skip.isEnabled = false
             oracleExecutor.execute {
