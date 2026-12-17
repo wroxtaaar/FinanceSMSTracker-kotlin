@@ -2,7 +2,7 @@ import hmac, os
 from datetime import datetime, timezone
 from typing import Optional
 from fastapi import FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 from .db import init_db
 from .ledger import *
@@ -325,6 +325,12 @@ def diagnostics_recent(token:str="",limit:int=30):
     require_token(token)
     from .diagnostics import page
     return page(max(1,min(limit,100)))
+
+@app.get("/api/v1/diagnostics/recent.txt", response_class=PlainTextResponse)
+def diagnostics_recent_text(limit:int=25,x_sync_token:str=Header(default="")):
+    require_token(x_sync_token)
+    from .diagnostics import text
+    return text(max(1,min(limit,60)))
 
 @app.get("/api/v1/expense/missing")
 def expense_missing_api(x_sync_token:str=Header(default="")):

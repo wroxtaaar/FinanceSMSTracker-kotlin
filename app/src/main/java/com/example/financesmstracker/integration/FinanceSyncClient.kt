@@ -145,6 +145,13 @@ class FinanceSyncClient(
         }
     }
 
+    /** What the server holds for the newest transactions, as plain text (the "Server view" in the menu). */
+    fun fetchDiagnostics(): Result<String> {
+        if (baseUrl.isBlank()) return Result.failure(IllegalStateException("Oracle URL is not configured"))
+        if (token.isBlank()) return Result.failure(IllegalStateException("Oracle sync token is not configured"))
+        return get("/api/v1/diagnostics/recent.txt?limit=25")
+    }
+
     /** The transactions (since the Expense start date) that are not in Expense yet and not skipped. */
     fun fetchExpenseMissing(): Result<ExpenseMissing> {
         if (baseUrl.isBlank()) return Result.failure(IllegalStateException("Oracle URL is not configured"))

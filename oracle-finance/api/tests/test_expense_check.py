@@ -373,3 +373,13 @@ def test_the_diagnostics_page_lists_the_newest_rows(tmp_path, monkeypatch):
     from app.diagnostics import page
     html = page()
     assert "sms:diag" in html and "120.00" in html
+
+
+def test_the_diagnostics_text_lists_rows(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "diag2.db"))
+    db.init_db()
+    _configure(monkeypatch)
+    L.set_balance("axis", "Axis", "INR", "BANK_ACCOUNT", "AXIS", "1111", 1_000_000)
+    L.sync_transaction(sms_debit(ts=NOON, amount=12_000, id="sms:diag2"))
+    from app.diagnostics import text
+    assert "sms:diag2" in text() and "120.00" in text()

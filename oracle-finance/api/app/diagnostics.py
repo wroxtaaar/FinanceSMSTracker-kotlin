@@ -49,3 +49,19 @@ def page(limit=30):
             "<style>body{font:12px sans-serif}td,th{border:1px solid #bbb;padding:2px 4px;white-space:nowrap}"
             "table{border-collapse:collapse}</style><h3>Newest transactions on the server</h3><table><tr>"
             + "".join(f"<th>{h}</th>" for h in head) + "</tr>" + "".join(body) + "</table>")
+
+
+def text(limit=30):
+    """The same list as plain lines, for a dialog in the Finance app."""
+    out = []
+    for r in report(limit):
+        sign = "+" if r["type"] == "CREDIT" else "-"
+        when = datetime.fromtimestamp(int(r["timestamp"]) / 1000, IST).strftime("%d %b %H:%M")
+        out.append(
+            f"{when} {sign}{r['amount_minor'] / 100:,.2f} {r['merchant_or_payee'] or '?'}\n"
+            f"  {r['bank'] or ''} {r['account_last4'] or ''} {r['status']}"
+            f"{' dup-of ' + r['duplicate_of'] if r['duplicate_of'] else ''}"
+            f" | {'DOT' if r['dot'] else 'no dot'} | addable {'yes' if r['eligible'] else 'no'}"
+            f" linked {'yes' if r['linked'] else 'no'} skipped {'yes' if r['handled'] else 'no'}\n"
+            f"  {r['note'] or '-'}\n  id {r['id']}")
+    return "\n\n".join(out)

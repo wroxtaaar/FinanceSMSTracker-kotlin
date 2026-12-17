@@ -41,6 +41,7 @@ internal fun MainActivity.setupMoreMenu() {
                 },
                 SheetAction("💬", "SMS log") { findViewById<Button>(R.id.buttonSmsLog).performClick() },
                 SheetAction("⏪", "Restore history") { buttonRestoreHistory.performClick() },
+                SheetAction("🩺", "Server view") { showServerView() },
                 SheetAction("🎨", "Theme") { AppTheme.showPicker(this) },
                 SheetAction("⚙️", "Settings") { buttonOracleSettings.performClick() },
                 SheetAction("🗑️", "Clear history", destructive = true) { buttonClearLocalHistory.performClick() }
@@ -101,4 +102,27 @@ internal fun MainActivity.showSpendingDialog(monthOffset: Int) {
         .apply { if (monthOffset < 0) setNeutralButton("Later ▶") { _, _ -> showSpendingDialog(monthOffset + 1) } }
         .setPositiveButton("Close", null)
         .show()
+}
+
+
+/** What the server holds for the newest transactions (state in Expense, merges), to see why a row looks wrong. */
+internal fun MainActivity.showServerView() {
+    val dp = resources.displayMetrics.density
+    val body = android.widget.TextView(this).apply {
+        text = "Loading…"
+        typeface = android.graphics.Typeface.MONOSPACE
+        textSize = 11f
+        setTextIsSelectable(true)
+        setPadding((16 * dp).toInt(), (8 * dp).toInt(), (16 * dp).toInt(), (8 * dp).toInt())
+    }
+    val scroll = android.widget.ScrollView(this).apply { addView(body) }
+    MaterialAlertDialogBuilder(this)
+        .setTitle("Server view")
+        .setView(scroll)
+        .setPositiveButton("Close", null)
+        .show()
+    Thread {
+        val result = com.example.financesmstracker.integration.FinanceSyncClient(this).fetchDiagnostics()
+        runOnUiThread { body.text = result.getOrElse { "Could not read the server: ${it.message}" } }
+    }.start()
 }
