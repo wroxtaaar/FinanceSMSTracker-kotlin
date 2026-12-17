@@ -556,6 +556,26 @@ def _why_not_eligible(row):
     return "Not counted toward Splitwise"
 
 
+def _why_no_dot(tid, row, currency):
+    """For a row that can be added but is not on the amber-dot list: the reason the server leaves it off."""
+    s = settings()
+    with connection() as conn:
+        if conn.execute("SELECT 1 FROM expense_links WHERE transaction_id=? LIMIT 1", (tid,)).fetchone():
+            return None
+        if conn.execute("SELECT 1 FROM expense_handled WHERE transaction_id=?", (tid,)).fetchone():
+            return "Marked as skipped"
+        if tid in _local_fully_split(conn):
+            return "Already split into Expense"
+    remote = _remote_ledger_ids(s)
+    if remote is not None and tid in remote:
+        return "The Expense app already holds an entry for this"
+    rows = [r for r in {**eligible_rows(currency, honor_other=False), **payment_rows(currency, honor_other=False)}.values()]
+    with connection() as conn:
+        if tid in own_card_payment_pairs(rows, _manual_pairs(conn)):
+            return "Counted as a card bill payment between your own accounts"
+    return None
+
+
 def link_info(transaction_id, currency="INR"):
     """Local state for one transaction: can it be added, is it already, was it skipped."""
     row = _canonical_row(transaction_id)
@@ -572,6 +592,8 @@ def link_info(transaction_id, currency="INR"):
         out["note"] = _why_not_eligible(row)
     elif int(row["timestamp"]) < track_from_ms(settings()["from"]):
         out["note"] = "Older than the date Expense tracking starts from"
+    if out["eligible"] and not out.get("note") and out["configured"]:
+        out["note"] = _why_no_dot(tid, row, currency)
     if str(tid) != str(transaction_id) and not out.get("note"):  # the phone's row is filed as a copy of another one
         out["note"] = (f"Filed as a copy of {row['merchant_or_payee'] or 'another row'} "
                        f"{int(row['amount_minor']) / 100:,.2f} from {_day(int(row['timestamp'])).strftime('%d %b %Y')}"
