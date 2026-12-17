@@ -838,3 +838,9 @@ def test_two_credits_that_share_only_a_label_are_two_payments_and_a_wrong_merge_
         balance = conn.execute("SELECT balance_minor FROM accounts WHERE id='epfo'").fetchone()["balance_minor"]
     assert new["status"] == "ACTIVE" and new["duplicate_of"] is None
     assert balance == 14_000_000
+
+
+def test_names_that_differ_only_in_spacing_are_compatible():
+    from app.ledger.dedup import _merchant_values_compatible
+    assert _merchant_values_compatible("Mr  ISRAR", "Mr ISRAR")
+    assert not _merchant_values_compatible("Mr ISRAR", "AAKIL")

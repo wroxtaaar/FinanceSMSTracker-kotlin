@@ -120,6 +120,11 @@ internal fun MainActivity.showServerView() {
         .setTitle("Server view")
         .setView(scroll)
         .setPositiveButton("Close", null)
+        .setNeutralButton("Copy") { _, _ ->
+            val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Server view", body.text))
+            Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+        }
         .show()
     Thread {
         val result = com.example.financesmstracker.integration.FinanceSyncClient(this).fetchDiagnostics()

@@ -6,8 +6,8 @@ from .transfers import _apply_balance_after_identity_enrichment
 
 
 def _merchant_values_compatible(first, second):
-    a = str(first or "").strip().upper()
-    b = str(second or "").strip().upper()
+    a = " ".join(str(first or "").upper().split())   # "Mr  ISRAR" and "Mr ISRAR" are the same name
+    b = " ".join(str(second or "").upper().split())
     if not a or not b or a == "-" or b == "-":
         return True
 
@@ -26,7 +26,7 @@ def _merchant_values_compatible(first, second):
     if a in generic_merchant_labels or b in generic_merchant_labels:
         return True
 
-    return a == b or a in b or b in a
+    return a == b or a in b or b in a or a.replace(" ", "") == b.replace(" ", "")
 
 
 _LINK_GRACE_MS = 10 * 60 * 1000
