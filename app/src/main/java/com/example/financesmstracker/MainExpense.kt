@@ -239,6 +239,7 @@ internal fun MainActivity.refreshExpenseMissing() {
             endAction("expense-missing")
             result.onSuccess { missing ->
                 ExpenseMissingCache.replace(this, if (missing.configured) missing.ids else emptySet())
+                if (missing.configured) ExpenseLinkedCache.markUnlinked(this, missing.ids) // the dot means "not in Expense"
                 adapter.setMissing(ExpenseMissingCache.all(this))
             }
         }
