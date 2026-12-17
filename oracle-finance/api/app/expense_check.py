@@ -581,6 +581,7 @@ def link_info(transaction_id, currency="INR"):
     row = _canonical_row(transaction_id)
     out = {"configured": configured(), "eligible": False, "linked": False, "handled": False}
     if not row:
+        out["note"] = "The server has no copy of this transaction (it was not sent from the phone yet)"
         return out
     tid = row["id"]
     out["transactionId"] = tid
