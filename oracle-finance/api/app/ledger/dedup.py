@@ -530,7 +530,33 @@ def repair_duplicate_transactions():
                WHERE status='ACTIVE' AND duplicate_of IS NULL
                ORDER BY created_at, id"""
         ).fetchall()
-        return _DuplicateRepair(conn, rows).run()
+        repaired = _DuplicateRepair(conn, rows).run()
+    return repaired + restore_wrongly_merged_transactions()
+
+
+def restore_wrongly_merged_transactions():
+    """Undo a merge of two payments more than a day apart that only shared a label, not a real reference.
+
+    The row becomes a normal payment again and goes through the usual sync, which puts back its balance."""
+    from types import SimpleNamespace
+    from .ingest import sync_transaction
+    with connection() as conn:
+        pairs = conn.execute(
+            """SELECT d.*, c.timestamp AS c_ts FROM transactions d JOIN transactions c ON c.id=d.duplicate_of
+               WHERE d.duplicate_of IS NOT NULL AND d.id NOT LIKE 'gmail:%'"""
+        ).fetchall()
+        wrong = [dict(r) for r in pairs
+                 if not normalize_reference(r["reference"])
+                 and abs(int(r["timestamp"]) - int(r["c_ts"])) > 86_400_000]
+        for r in wrong:
+            conn.execute("UPDATE transactions SET duplicate_of=NULL, status='ACTIVE' WHERE id=?", (r["id"],))
+    for r in wrong:
+        sync_transaction(SimpleNamespace(
+            id=r["id"], amountMinor=r["amount_minor"], currency=r["currency"], type=r["type"],
+            paymentMethod=r["payment_method"], accountType=r["account_type"], bank=r["bank"],
+            merchantOrPayee=r["merchant_or_payee"], accountLast4=r["account_last4"], reference=r["reference"],
+            timestamp=r["timestamp"], category=r["category"], confidence=r["confidence"]))
+    return len(wrong)
 
 
 def _mirror_already_attached(conn, real_id, mirror_id):

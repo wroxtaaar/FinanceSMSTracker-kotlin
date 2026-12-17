@@ -24,6 +24,10 @@ def normalize_reference(value):
     glued = re.match(r"^([0-9]{8,})\.[A-Za-z]+$", raw)
     if glued:
         raw = glued.group(1)
+    # A label such as "ACH-CR-Payment" or "NEFT" names the kind of payment; it identifies nothing. Two payments
+    # that both carry it (every EPFO credit does) are not the same payment.
+    if sum(ch.isdigit() for ch in raw) < 4:
+        return None
     return raw.upper() or None
 
 

@@ -801,3 +801,40 @@ def test_a_referenced_email_is_not_a_copy_of_an_older_payment_of_the_same_amount
         rows = {r["id"]: r["duplicate_of"] for r in conn.execute("SELECT id, duplicate_of FROM transactions")}
     assert rows["sms-oct"] is None
     assert rows["gmail:dec"] != "sms-oct"
+
+
+def test_two_credits_that_share_only_a_label_are_two_payments_and_a_wrong_merge_is_undone():
+    from app.ledger import normalize_reference, repair_duplicate_transactions, sync_transaction
+
+    class T:
+        def __init__(self, id, timestamp):
+            self.id = id
+            self.amountMinor = 7_000_000
+            self.currency = "INR"
+            self.type = "CREDIT"
+            self.paymentMethod = "UNKNOWN"
+            self.accountType = "BANK_ACCOUNT"
+            self.bank = "AXIS"
+            self.merchantOrPayee = "Axis Bank"
+            self.accountLast4 = "3370"
+            self.reference = "ACH-CR-Payment"
+            self.timestamp = timestamp
+            self.category = "TRANSFER"
+            self.confidence = 0.99
+
+    assert normalize_reference("ACH-CR-Payment") is None
+    assert normalize_reference("UPI/CR/611111111111/SATYAM") == "611111111111"
+    set_balance("epfo", "Axis 3370", "INR", "BANK_ACCOUNT", "AXIS", "3370", 0)
+    day = 86_400_000
+    sync_transaction(T("old", 1_800_000_000_000))
+    sync_transaction(T("new", 1_800_000_000_000 + 5 * day))
+    with connection() as conn:   # what the old code did: file the new credit under the old one
+        conn.execute("UPDATE transactions SET duplicate_of='old', status='VOIDED' WHERE id='new'")
+        conn.execute("DELETE FROM balance_adjustments WHERE transaction_id='new'")
+        conn.execute("UPDATE accounts SET balance_minor=balance_minor-7000000 WHERE id='epfo'")
+    repair_duplicate_transactions()
+    with connection() as conn:
+        new = conn.execute("SELECT status, duplicate_of FROM transactions WHERE id='new'").fetchone()
+        balance = conn.execute("SELECT balance_minor FROM accounts WHERE id='epfo'").fetchone()["balance_minor"]
+    assert new["status"] == "ACTIVE" and new["duplicate_of"] is None
+    assert balance == 14_000_000

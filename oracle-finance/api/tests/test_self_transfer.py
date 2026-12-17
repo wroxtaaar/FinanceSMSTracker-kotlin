@@ -410,7 +410,7 @@ def test_ambiguous_notification_is_left_alone_rather_than_guessed():
 def test_notification_reference_with_sentence_residue_matches_sms_reference():
     assert L.normalize_reference("665513407363.FOR") == "665513407363"
     assert L.normalize_reference("270905172601.FOR") == "270905172601"
-    assert L.normalize_reference("AXIS.BANK") == "AXIS.BANK"  # not a numeric reference
+    assert L.normalize_reference("AXIS.BANK") is None  # a label, not a reference
     L.set_balance("hdfc9591", "HDFC 9591", "INR", "BANK_ACCOUNT", "HDFC", "9591", 100_000)
     ingest_sms(Tx(id="notification:upi", amountMinor=30_000, type="DEBIT", bank="HDFC", accountLast4="9591",
                   reference="665513407363.FOR", timestamp=T0, merchantOrPayee="SOMEONE"))

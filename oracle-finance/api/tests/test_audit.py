@@ -203,12 +203,12 @@ def test_equal_card_payments_minutes_apart_are_separate_payments():
         }
 
     sms_credit = row(1, 0, None)          # the card's own SMS: no reference
-    marked_credit = row(2, 31, "RRN-A")   # marked by the user: carries the debit's reference
+    marked_credit = row(2, 31, "RRN-1001")   # marked by the user: carries the debit's reference
     assert not _rows_are_duplicate(sms_credit, marked_credit)
     assert not _rows_are_duplicate(sms_credit, row(3, 40, None))   # two SMS payments of 5,000
-    assert not _rows_are_duplicate(marked_credit, row(4, 20, "RRN-B"))
+    assert not _rows_are_duplicate(marked_credit, row(4, 20, "RRN-1002"))
     # The same event with the same reference is still one event.
-    assert _rows_are_duplicate(marked_credit, row(5, 60, "RRN-A"))
+    assert _rows_are_duplicate(marked_credit, row(5, 60, "RRN-1001"))
 
 
 def _ist_ms(year, month, day, hour=12):
