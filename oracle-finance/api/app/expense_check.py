@@ -574,7 +574,8 @@ def link_info(transaction_id, currency="INR"):
         out["note"] = "Older than the date Expense tracking starts from"
     if str(tid) != str(transaction_id) and not out.get("note"):  # the phone's row is filed as a copy of another one
         out["note"] = (f"Filed as a copy of {row['merchant_or_payee'] or 'another row'} "
-                       f"{int(row['amount_minor']) / 100:,.2f} from {_day(int(row['timestamp'])).strftime('%d %b %Y')}")
+                       f"{int(row['amount_minor']) / 100:,.2f} from {_day(int(row['timestamp'])).strftime('%d %b %Y')}"
+                       f" (ref {row['reference'] or 'none'})")
     with connection() as conn:
         link = conn.execute("SELECT * FROM expense_links WHERE transaction_id=?", (tid,)).fetchone()
         out["handled"] = conn.execute(
