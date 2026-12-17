@@ -16,6 +16,15 @@ def recent_rows(limit=30):
                FROM transactions ORDER BY timestamp DESC LIMIT ?""", (int(limit),))]
 
 
+def _short_entry(info):
+    """One entry can carry many transactions and a long multi-line description: show its first line only."""
+    lines = [ln.strip() for ln in str(info.get("description") or "").splitlines() if ln.strip()]
+    first = lines[0] if lines else "(no description)"
+    more = f" +{len(lines) - 1} more lines" if len(lines) > 1 else ""
+    together = int(info.get("together") or 1)
+    return f"{first}{more}" + (f" [{together} transactions in this entry]" if together > 1 else "")
+
+
 def report(limit=30):
     listed = set(missing_ids().get("ids", []))
     rows = []
@@ -28,7 +37,7 @@ def report(limit=30):
             "linked": bool(info.get("linked")),
             "handled": bool(info.get("handled")),
             "note": info.get("note") or "",
-            "entry": (f"{info.get('description') or ''} / {info.get('groupId') or ''}" if info.get("linked") else ""),
+            "entry": _short_entry(info) if info.get("linked") else "",
         })
     return rows
 
