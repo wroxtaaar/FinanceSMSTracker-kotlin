@@ -362,3 +362,14 @@ def test_an_add_that_did_not_land_in_expense_is_an_error_and_links_nothing(tmp_p
     with pytest.raises(S.ExpenseError):
         S.add_expense(["sms:0"], "chai", "g1", ME)
     assert S.link_info("sms:0")["linked"] is False
+
+
+def test_the_diagnostics_page_lists_the_newest_rows(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "diag.db"))
+    db.init_db()
+    _configure(monkeypatch)
+    L.set_balance("axis", "Axis", "INR", "BANK_ACCOUNT", "AXIS", "1111", 1_000_000)
+    L.sync_transaction(sms_debit(ts=NOON, amount=12_000, id="sms:diag"))
+    from app.diagnostics import page
+    html = page()
+    assert "sms:diag" in html and "120.00" in html

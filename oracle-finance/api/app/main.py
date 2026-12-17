@@ -2,7 +2,7 @@ import hmac, os
 from datetime import datetime, timezone
 from typing import Optional
 from fastapi import FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 from .db import init_db
 from .ledger import *
@@ -318,6 +318,13 @@ def _expense_call(fn,*args,**kwargs):
 @app.get("/api/v1/expense/options")
 def expense_options_api(x_sync_token:str=Header(default="")):
     require_token(x_sync_token); return _expense_call(expense_options)
+
+@app.get("/api/v1/diagnostics/recent", response_class=HTMLResponse)
+def diagnostics_recent(token:str="",limit:int=30):
+    """Read-only look at the newest transactions (for a phone browser, so the token comes in the address)."""
+    require_token(token)
+    from .diagnostics import page
+    return page(max(1,min(limit,100)))
 
 @app.get("/api/v1/expense/missing")
 def expense_missing_api(x_sync_token:str=Header(default="")):
