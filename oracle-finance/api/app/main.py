@@ -70,6 +70,17 @@ rebuild_manual_splitwise_total()
 import threading as _threading
 _threading.Thread(target=expense_warm, daemon=True).start()
 
+
+def _one_time_skip_old_dots():
+    from .expense_check import skip_missing_before_cutoff
+    try:
+        skip_missing_before_cutoff()
+    except Exception:
+        pass  # tried again on the next start; the marker is only written when it completes
+
+
+_threading.Thread(target=_one_time_skip_old_dots, daemon=True).start()
+
 class SyncTransaction(BaseModel):
     id:str; amountMinor:int; currency:str; type:str; paymentMethod:str; accountType:str
     bank:Optional[str]=None; merchantOrPayee:Optional[str]=None; accountLast4:Optional[str]=None

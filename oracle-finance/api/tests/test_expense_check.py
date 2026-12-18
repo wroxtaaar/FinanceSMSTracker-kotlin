@@ -397,3 +397,18 @@ def test_a_row_the_server_renamed_after_an_id_clash_is_found_by_the_phones_bare_
     info = S.link_info("465")
     assert info["transactionId"].startswith("465~")
     assert "465" in S.missing_ids()["ids"]
+
+
+def test_old_missing_rows_are_skipped_once_and_today_keeps_its_dots(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "oneoff.db"))
+    db.init_db()
+    _configure(monkeypatch)
+    L.set_balance("axis", "Axis", "INR", "BANK_ACCOUNT", "AXIS", "1111", 1_000_000)
+    cutoff = S._ONE_TIME_SKIP_CUTOFF_MS
+    L.sync_transaction(sms_debit(ts=cutoff - 3_600_000, amount=10_000, id="old1"))
+    L.sync_transaction(sms_debit(ts=cutoff + 3_600_000, amount=20_000, id="today1"))
+    assert {"old1", "today1"} <= set(S.missing_ids()["ids"])
+    assert S.skip_missing_before_cutoff() == 1
+    ids = S.missing_ids()["ids"]
+    assert "old1" not in ids and "today1" in ids
+    assert S.skip_missing_before_cutoff() == 0   # runs only once

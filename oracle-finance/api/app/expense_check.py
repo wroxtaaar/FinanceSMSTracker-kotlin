@@ -1164,3 +1164,34 @@ def check(currency="INR", expenses=None):
     result["matched"], result["handled"] = linked, handled
     result["missing"] = list(reversed(missing))
     return result
+
+
+# Midnight at the start of 18 Dec 2026 (IST): every "not in Expense yet" row before it is cleared once.
+_ONE_TIME_SKIP_CUTOFF_MS = 1_797_532_200_000  # 2026-12-18T00:00:00+05:30
+_ONE_TIME_SKIP_MARKER = "__one_time_skip_before_2026-12-18"
+
+
+def skip_missing_before_cutoff(cutoff_ms=_ONE_TIME_SKIP_CUTOFF_MS, marker=_ONE_TIME_SKIP_MARKER):
+    """One time: mark every row older than the cutoff that is still missing from Expense as skipped.
+
+    Runs at most once (a marker row remembers it) and only when Expense is configured. Nothing is
+    written to the Expense app, and each row can still be un-skipped from the phone."""
+    with connection() as conn:
+        if conn.execute("SELECT 1 FROM expense_handled WHERE transaction_id=?", (marker,)).fetchone():
+            return 0
+    if not configured(settings()):
+        return 0
+    ids = list(dict.fromkeys(missing_ids()["ids"]))
+    now = int(datetime.now(timezone.utc).timestamp() * 1000)
+    count = 0
+    with connection() as conn:
+        for start in range(0, len(ids), 500):
+            chunk = ids[start:start + 500]
+            rows = conn.execute(
+                "SELECT id FROM transactions WHERE timestamp<? AND id IN (%s)" % ",".join("?" * len(chunk)),
+                [cutoff_ms, *chunk]).fetchall()
+            for r in rows:
+                conn.execute("INSERT OR IGNORE INTO expense_handled(transaction_id,created_at) VALUES(?,?)", (r["id"], now))
+                count += 1
+        conn.execute("INSERT OR IGNORE INTO expense_handled(transaction_id,created_at) VALUES(?,?)", (marker, now))
+    return count
