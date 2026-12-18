@@ -844,3 +844,40 @@ def test_names_that_differ_only_in_spacing_are_compatible():
     from app.ledger.dedup import _merchant_values_compatible
     assert _merchant_values_compatible("Mr  ISRAR", "Mr ISRAR")
     assert not _merchant_values_compatible("Mr ISRAR", "AAKIL")
+
+
+def _sms(id, ts, amount=16000):
+    from types import SimpleNamespace
+    return SimpleNamespace(id=id, amountMinor=amount, currency="INR", type="DEBIT", paymentMethod="CARD",
+                           accountType="CREDIT_CARD", bank="AXIS", merchantOrPayee="HARISH", accountLast4="9206",
+                           reference=None, timestamp=ts, category="GROCERIES", confidence=0.95)
+
+
+def test_the_same_event_sent_twice_after_an_id_clash_stays_one_row():
+    from app.ledger import sync_transaction
+    sync_transaction(_sms("911", 1_790_000_000_000))                 # an old event owns the id
+    sync_transaction(_sms("911", 1_797_513_627_312))                 # new event, renamed
+    sync_transaction(_sms("911", 1_797_513_628_000))                 # same event resent a moment later
+    with connection() as conn:
+        rows = conn.execute("SELECT id FROM transactions WHERE id LIKE '911~%'").fetchall()
+    assert len(rows) == 1
+
+
+def test_an_existing_twin_pair_is_collapsed_and_balance_restored():
+    from app.ledger import repair_duplicate_transactions, sync_transaction
+    sync_transaction(_sms("911", 1_790_000_000_000))
+    sync_transaction(_sms("911", 1_797_513_627_312))
+    import app.ledger.ingest as ing
+    orig = ing._existing_renamed_id
+    ing._existing_renamed_id = lambda *a, **k: None
+    try:
+        sync_transaction(_sms("911", 1_797_513_628_000))
+    finally:
+        ing._existing_renamed_id = orig
+    with connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM transactions WHERE id LIKE '911~%' AND status='ACTIVE'").fetchone()[0] == 2
+        conn.execute("INSERT INTO expense_links(transaction_id,expense_id,amount_minor,created_at) VALUES('911~1797513628000','e1',16000,1)")
+    repair_duplicate_transactions()
+    with connection() as conn:
+        rows = {r["id"]: r["status"] for r in conn.execute("SELECT id,status FROM transactions WHERE id LIKE '911~%'")}
+    assert rows == {"911~1797513627312": "VOIDED", "911~1797513628000": "ACTIVE"}

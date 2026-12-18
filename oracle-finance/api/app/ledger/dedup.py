@@ -291,7 +291,45 @@ class _DuplicateRepair:
         self.assigned = set()
         self.repaired = 0
 
+    def _collapse_renamed_twins(self):
+        """One event stored twice under `<id>~<ts>` names a moment apart: keep the one in use, void the other."""
+        by_base = {}
+        for row in self.rows:
+            rid = str(row["id"])
+            if "~" in rid and not rid.startswith("gmail:"):
+                by_base.setdefault(rid.split("~", 1)[0], []).append(row)
+        for twins in by_base.values():
+            twins.sort(key=lambda r: int(r["timestamp"]))
+            for i, first in enumerate(twins):
+                if str(first["id"]) in self.assigned:
+                    continue
+                for second in twins[i + 1:]:
+                    if str(second["id"]) in self.assigned:
+                        continue
+                    if not (
+                        int(first["amount_minor"]) == int(second["amount_minor"])
+                        and str(first["type"]) == str(second["type"])
+                        and (first["account_last4"] or "") == (second["account_last4"] or "")
+                        and abs(int(first["timestamp"]) - int(second["timestamp"])) <= 60_000
+                    ):
+                        continue
+
+                    def in_use(r):
+                        rid = r["id"]
+                        mirrors = self.conn.execute(
+                            "SELECT COUNT(*) FROM transactions WHERE duplicate_of=?", (rid,)).fetchone()[0]
+                        linked = self.conn.execute(
+                            "SELECT COUNT(*) FROM expense_links WHERE transaction_id=?", (rid,)).fetchone()[0]
+                        return (linked, mirrors)
+
+                    canonical, duplicate = (
+                        (second, first) if in_use(second) > in_use(first) else (first, second))
+                    self._repair_pair(canonical, duplicate)
+                    if str(duplicate["id"]) == str(first["id"]):
+                        break
+
     def run(self):
+        self._collapse_renamed_twins()
         self._collapse_referenced_groups()
         self._collapse_unreferenced_rows()
         return self.repaired

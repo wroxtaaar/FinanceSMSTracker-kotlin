@@ -26,6 +26,32 @@ def _is_id_collision(stored, t):
     return bool(stored_ref and new_ref and stored_ref != new_ref)
 
 
+_RENAMED_SAME_EVENT_MS = 60_000
+
+
+def _existing_renamed_id(conn, base_id, t):
+    """The `<id>~<ts>` row that already holds this same event, if any.
+
+    The phone can send one event twice with timestamps a moment apart (for
+    example the SMS time, then the time rounded to the second). Without this the
+    second send became a second row and the event was counted twice.
+    """
+    like = base_id.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "~%"
+    rows = conn.execute(
+        "SELECT id,amount_minor,type,account_last4,timestamp FROM transactions WHERE id LIKE ? ESCAPE '\\'",
+        (like,),
+    ).fetchall()
+    for r in rows:
+        if (
+            int(r["amount_minor"]) == int(t.amountMinor)
+            and str(r["type"]) == str(t.type)
+            and str(r["account_last4"] or "") == str(t.accountLast4 or "")
+            and abs(int(r["timestamp"]) - int(t.timestamp)) <= _RENAMED_SAME_EVENT_MS
+        ):
+            return r["id"]
+    return None
+
+
 def sync_transaction(t, apply_balance=True, category_edit=False):
     t, orig_amount, orig_currency, fx_rate = _convert_foreign_transaction(t)
     with connection() as conn:
@@ -37,8 +63,9 @@ def sync_transaction(t, apply_balance=True, category_edit=False):
             # Keep the old row untouched and store this event under its own id.
             # The new id is derived from the event, so a repeated send or a later
             # category edit finds the same row again.
+            base_id = t.id
             t = copy.copy(t)
-            t.id = f"{t.id}~{int(t.timestamp)}"
+            t.id = _existing_renamed_id(conn, base_id, t) or f"{base_id}~{int(t.timestamp)}"
             before=conn.execute(
                 """SELECT * FROM transactions WHERE id=?""",
                 (t.id,)
