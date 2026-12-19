@@ -15,7 +15,6 @@ import android.widget.ScrollView
 import androidx.core.widget.NestedScrollView
 import android.widget.TextView
 import android.widget.Toast
-import com.example.financesmstracker.integration.EmiNote
 import com.example.financesmstracker.integration.FinanceSyncClient
 import com.example.financesmstracker.integration.OracleAccount
 import com.example.financesmstracker.util.MoneyInput
@@ -233,17 +232,9 @@ private fun MainActivity.renderCardSummary(
     var dueText: String? = null
     var dueUrgent = false
     if (dueDay in 1..31) {
-        if (account.billBalanceMinor > 0) {
-            val days = HomeFormat.daysUntilDue(dueDay, System.currentTimeMillis())
-            dueText = when (days) {
-                0 -> "Due today"
-                1 -> "Due tomorrow"
-                else -> "Due in $days days"
-            }
-            dueUrgent = days <= 3
-        } else {
-            dueText = "Due ${EmiNote.ordinal(dueDay)}"
-        }
+        val days = HomeFormat.daysUntilDue(dueDay, System.currentTimeMillis())
+        dueText = HomeFormat.dueLabel(days)
+        dueUrgent = account.billBalanceMinor > 0 && days <= 3
     }
 
     val usageLine = usage

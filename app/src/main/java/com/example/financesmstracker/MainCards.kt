@@ -9,7 +9,6 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import com.example.financesmstracker.integration.EmiNote
 import com.example.financesmstracker.integration.OracleAccount
 import com.example.financesmstracker.ui.CardBills
 import com.example.financesmstracker.ui.HomeFormat
@@ -150,7 +149,7 @@ private fun MainActivity.homeCardTile(group: List<OracleAccount>, meta: CardMeta
         .minByOrNull { it.second }
     val dueText: String? = when {
         pending != null -> HomeFormat.dueLabel(pending.second)
-        withDue.isNotEmpty() -> "Due " + EmiNote.ordinal(meta.dueDay(withDue.first().id))
+        withDue.isNotEmpty() -> HomeFormat.dueLabel(withDue.minOf { HomeFormat.daysUntilDue(meta.dueDay(it.id), now) })
         else -> null
     }
     val urgent = pending != null && HomeFormat.dueIsUrgent(pending.second)
