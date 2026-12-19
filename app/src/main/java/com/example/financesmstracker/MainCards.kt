@@ -120,8 +120,10 @@ private fun MainActivity.homeCardTile(group: List<OracleAccount>, meta: CardMeta
     if (limit > 0 && available != null) {
         val used = (limit - available).coerceAtLeast(0L)
         usedPercent = HomeFormat.utilisationPercent(used, limit)
+        // "Outstanding" is what is owed (Bill + Active spend); EMIs hold part of the limit but are not outstanding.
         usage = HomeFormat.limitLine(
-            formatMinor(used), formatMinor(limit), usedPercent, formatMinor(available.coerceAtLeast(0L)), showRemaining
+            formatMinor(billsOf(group, meta).outstandingMinor), formatMinor(limit), usedPercent,
+            formatMinor(available.coerceAtLeast(0L)), showRemaining
         )
     } else if (limit > 0) {
         usedPercent = HomeFormat.utilisationPercent(outstanding, limit)
@@ -147,13 +149,9 @@ private fun MainActivity.homeCardTile(group: List<OracleAccount>, meta: CardMeta
         .filter { it.billBalanceMinor > 0 }
         .map { it to HomeFormat.daysUntilDue(meta.dueDay(it.id), now) }
         .minByOrNull { it.second }
-    val dueText: String? = when {
-        pending != null -> HomeFormat.dueLabel(pending.second)
-        withDue.isNotEmpty() -> HomeFormat.dueLabel(withDue.minOf { HomeFormat.daysUntilDue(meta.dueDay(it.id), now) })
-        else -> null
-    }
-    val urgent = withDue.isNotEmpty() &&
-        HomeFormat.dueIsUrgent(withDue.minOf { HomeFormat.daysUntilDue(meta.dueDay(it.id), now) })
+    // Nothing to pay, so no due date.
+    val dueText: String? = pending?.let { HomeFormat.dueLabel(it.second) }
+    val urgent = pending != null && HomeFormat.dueIsUrgent(pending.second)
     val bills = billsOf(group, meta)
     val billLine = bills.line { formatMinor(it) }
 

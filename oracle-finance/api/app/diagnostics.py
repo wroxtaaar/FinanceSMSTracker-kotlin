@@ -75,4 +75,27 @@ def text(limit=30):
             f" linked {'yes' if r['linked'] else 'no'} skipped {'yes' if r['handled'] else 'no'}\n"
             f"  {r['note'] or '-'}\n"
             f"{'  entry: ' + r['entry'] + chr(10) if r['entry'] else ''}  id {r['id']}")
-    return "\n\n".join(out)
+    return _mail_block() + "\n\n".join(out)
+
+
+def _mail_block(limit=10):
+    """What the last e-mail scans did with the newest bank e-mails (a missing e-mail is listed as such)."""
+    from .db import connection
+    lines = []
+    with connection() as conn:
+        rows = conn.execute(
+            "SELECT id,sender,subject,status,internal_date FROM gmail_messages ORDER BY internal_date DESC LIMIT ?",
+            (limit,)).fetchall()
+        for m in rows:
+            tx = conn.execute(
+                """SELECT t.id,t.status,t.duplicate_of,t.amount_minor FROM evidence e
+                   JOIN transactions t ON t.id=e.transaction_id OR t.id=e.matched_transaction_id
+                   WHERE e.source_type='GMAIL' AND (e.source_id=? OR e.source_id LIKE 'imap:%:' || ?) LIMIT 1""",
+                (m["id"], m["id"])).fetchone()
+            when = datetime.fromtimestamp(int(m["internal_date"] or 0) / 1000, IST).strftime("%d %b %H:%M")
+            made = (f"-> {tx['id'][:14]} {tx['status']}" + (f" copy of {tx['duplicate_of'][:14]}" if tx["duplicate_of"] else "")
+                    if tx else "-> no transaction")
+            lines.append(f"{when} {m['status']} {(m['subject'] or '')[:48]}\n  {made}")
+    if not lines:
+        return "E-mails: none stored yet\n\n"
+    return "RECENT E-MAILS\n" + "\n".join(lines) + "\n\nTRANSACTIONS\n"

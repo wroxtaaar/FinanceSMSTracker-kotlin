@@ -196,8 +196,8 @@ private fun MainActivity.renderCardSummary(
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8))
         })
         usage = HomeFormat.limitLine(
-            formatMinor(used), formatMinor(limitMinor), usedPercent, formatMinor(available.coerceAtLeast(0L)),
-            showRemainingLimit(), shared
+            formatMinor(billsOf(group, meta).outstandingMinor), formatMinor(limitMinor), usedPercent,
+            formatMinor(available.coerceAtLeast(0L)), showRemainingLimit(), shared
         )
     } else if (limitMinor > 0) {
         val ownPercent = HomeFormat.utilisationPercent(own, limitMinor)
@@ -231,7 +231,8 @@ private fun MainActivity.renderCardSummary(
 
     var dueText: String? = null
     var dueUrgent = false
-    if (dueDay in 1..31) {
+    // No due date when nothing is owed (the card, or any card sharing its limit, has no bill).
+    if (dueDay in 1..31 && group.any { it.billBalanceMinor > 0 }) {
         val days = HomeFormat.daysUntilDue(dueDay, System.currentTimeMillis())
         dueText = HomeFormat.dueLabel(days)
         dueUrgent = HomeFormat.dueIsUrgent(days)
