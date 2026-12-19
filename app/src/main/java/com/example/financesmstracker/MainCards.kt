@@ -152,7 +152,8 @@ private fun MainActivity.homeCardTile(group: List<OracleAccount>, meta: CardMeta
         withDue.isNotEmpty() -> HomeFormat.dueLabel(withDue.minOf { HomeFormat.daysUntilDue(meta.dueDay(it.id), now) })
         else -> null
     }
-    val urgent = pending != null && HomeFormat.dueIsUrgent(pending.second)
+    val urgent = withDue.isNotEmpty() &&
+        HomeFormat.dueIsUrgent(withDue.minOf { HomeFormat.daysUntilDue(meta.dueDay(it.id), now) })
     val bills = billsOf(group, meta)
     val billLine = bills.line { formatMinor(it) }
 

@@ -234,7 +234,7 @@ private fun MainActivity.renderCardSummary(
     if (dueDay in 1..31) {
         val days = HomeFormat.daysUntilDue(dueDay, System.currentTimeMillis())
         dueText = HomeFormat.dueLabel(days)
-        dueUrgent = account.billBalanceMinor > 0 && days <= 3
+        dueUrgent = HomeFormat.dueIsUrgent(days)
     }
 
     val usageLine = usage
