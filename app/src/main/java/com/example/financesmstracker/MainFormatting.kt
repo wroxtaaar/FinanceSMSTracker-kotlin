@@ -16,3 +16,27 @@ internal fun formatDecimalMinor(minor: Long): String =
 
 /** Display amount in Indian grouping: ₹1,52,922.05. */
 internal fun formatMinor(minor: Long): String = IndianMoney.format(minor)
+
+/** The card's own name instead of "<Bank> Credit Card": "Axis ACE 1175". Null for a card with no name set here. */
+internal fun cardProductName(accountType: String, last4: String?): String? {
+    if (!accountType.equals("CREDIT_CARD", ignoreCase = true) || last4 == null) return null
+    val name = when (last4) {
+        "1175" -> "Axis ACE"
+        "9206" -> "Axis Airtel"
+        "3526" -> "IndusInd Signature Legend"
+        "0065" -> "SBI Octane"
+        "7345" -> "SBI Simply Save"
+        "5304" -> "HDFC Millennia"
+        "8001" -> "ICICI Platinum"
+        "0005" -> "ICICI Coral"
+        "1012" -> "ICICI Amazon Pay"
+        else -> return null
+    }
+    return "$name $last4"
+}
+
+/** "₹47,508" when the paise are zero, "₹47,508.50" otherwise, to save room in tight lines. */
+internal fun formatMinorShort(minor: Long): String {
+    val full = IndianMoney.format(minor)
+    return if (minor % 100L == 0L) full.removeSuffix(".00") else full
+}

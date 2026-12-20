@@ -74,7 +74,7 @@ internal fun MainActivity.showManualAccountsDialog(
 
 private fun MainActivity.accountLabel(account: OracleAccount, topPadding: Int, bottomPadding: Int) =
     TextView(this).apply {
-        text = buildString {
+        text = cardProductName(account.accountType, account.last4) ?: buildString {
             append(displayAccountName(account.name))
             account.last4?.let { append("  ••••").append(it) }
         }
@@ -205,30 +205,39 @@ private fun MainActivity.renderCardSummary(
     val heaviest = group.maxWithOrNull(compareBy({ it.billBalanceMinor }, { it.balanceMinor }))
     val emiHere = if (heaviest?.id == account.id) groupBills.emiHeldMinor else 0L
     val figures = buildList {
-        add("Bill ${formatMinor(mine.billMinor)}")
-        add("Active ${formatMinor(mine.activeMinor)}")
-        add("Outstanding ${formatMinor(mine.outstandingMinor)}")
-        if (limitMinor > 0) add("Total limit ${formatMinor(limitMinor)}")
-        if (emiHere > 0) add("EMIs ${formatMinor(emiHere)}")
+        add("Bill ${formatMinorShort(mine.billMinor)}")
+        add("Active ${formatMinorShort(mine.activeMinor)}")
+        add("Outstanding ${formatMinorShort(mine.outstandingMinor)}")
+        if (emiHere > 0) add("EMIs ${formatMinorShort(emiHere)}")
     }.joinToString(" · ")
     container.addView(caption(figures).apply {
         setTypeface(typeface, android.graphics.Typeface.BOLD)
         setPadding(0, dp(4), 0, 0)
     })
 
-    // The due date belongs to the card that has the bill, not to a card that only shares its limit.
-    if (dueDay in 1..31 && account.billBalanceMinor > 0) {
-        val days = HomeFormat.daysUntilDue(dueDay, System.currentTimeMillis())
-        container.addView(TextView(this).apply {
-            text = HomeFormat.dueLabel(days)
-            textSize = 12f
-            gravity = Gravity.END
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            if (HomeFormat.dueIsUrgent(days)) setTextColor(Color.parseColor("#D64545"))
+    // Next row: Total limit on the left, the due date on the right. The due date belongs to the card that has
+    // the bill, not to a card that only shares its limit.
+    val dueText = if (dueDay in 1..31 && account.billBalanceMinor > 0) {
+        HomeFormat.daysUntilDue(dueDay, System.currentTimeMillis()).let { it to HomeFormat.dueLabel(it) }
+    } else null
+    if (limitMinor > 0 || dueText != null) {
+        container.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(2), 0, 0)
-        }, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
+            addView(
+                if (limitMinor > 0) caption("Total limit ${formatMinorShort(limitMinor)}") else View(context),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            if (dueText != null) {
+                addView(TextView(context).apply {
+                    text = dueText.second
+                    textSize = 12f
+                    gravity = Gravity.END
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    if (HomeFormat.dueIsUrgent(dueText.first)) setTextColor(Color.parseColor("#D64545"))
+                })
+            }
+        })
     }
     return percent
 }
@@ -341,9 +350,9 @@ private fun MainActivity.showCreditCardsDialog(accounts: List<OracleAccount>, ti
     val scrollView = dialogContent {
         if (total.billMinor > 0 || total.activeMinor > 0) {
             addView(TextView(context).apply {
-                text = "Total bill due ${formatMinor(total.billMinor)}" +
-                    (if (total.activeMinor > 0) "\nActive spend ${formatMinor(total.activeMinor)}" else "") +
-                    (if (total.emiHeldMinor > 0) " · EMIs ${formatMinor(total.emiHeldMinor)}" else "")
+                text = "Total bill due ${formatMinorShort(total.billMinor)}" +
+                    (if (total.activeMinor > 0) "\nActive spend ${formatMinorShort(total.activeMinor)}" else "") +
+                    (if (total.emiHeldMinor > 0) " · EMIs ${formatMinorShort(total.emiHeldMinor)}" else "")
                 textSize = 15f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setPadding(dp(4), dp(4), dp(4), dp(10))
