@@ -33,7 +33,7 @@ internal fun cardProductName(accountType: String, last4: String?): String? {
         "5145" -> "HSBC Visa Platinum"
         else -> return null
     }
-    return "$name $last4"
+    return "$name - $last4"
 }
 
 /** "₹47,508" when the paise are zero, "₹47,508.50" otherwise, to save room in tight lines. */
