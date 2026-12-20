@@ -45,6 +45,7 @@ app=FastAPI(title="Oracle Finance API",version="1.0.0")
 init_db()
 repair_card_prefix_digits()
 repair_missing_balance_adjustments()
+remove_unused_listed_cards()
 
 # Repair the existing ledger once at startup as well as on every sync. This is
 # important for transfers that were already stored before the reference-aware

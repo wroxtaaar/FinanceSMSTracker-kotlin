@@ -277,7 +277,7 @@ def init_db():
             ("sbi-card-7345", "SBI Credit Card", "INR", "CREDIT_CARD", "SBI", "7345"),
         ]
         for bank, last4 in (
-            ("ICICI", "1012"), ("ICICI", "0005"), ("ICICI", "6002"), ("ICICI", "9001"),
+            ("ICICI", "1012"), ("ICICI", "0005"),
             ("SBI", "0065"), ("INDUSIND", "3526"),
         ):
             configured_cards.append((
