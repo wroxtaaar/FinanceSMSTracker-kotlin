@@ -883,16 +883,12 @@ def test_an_existing_twin_pair_is_collapsed_and_balance_restored():
     assert rows == {"911~1797513627312": "VOIDED", "911~1797513628000": "ACTIVE"}
 
 
-def test_listed_unused_cards_are_removed_but_a_used_one_stays():
-    from app.ledger import remove_unused_listed_cards
+def test_the_closed_icici_cards_are_not_in_the_roster_and_are_removed_when_present():
+    from app.ledger import migrate_remove_closed_card
     with connection() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM accounts WHERE last4 IN ('6002','9001')").fetchone()[0] == 0  # no longer seeded
-        for last4 in ("6002", "9001"):
-            conn.execute(
-                "INSERT INTO accounts(id,name,currency,account_type,bank,last4,updated_at) VALUES(?,?,?,?,?,?,?)",
-                (f"icici-{last4}", "ICICI Credit Card", "INR", "CREDIT_CARD", "ICICI", last4, 1))
-        conn.execute("UPDATE accounts SET balance_minor=500 WHERE id='icici-9001'")
-    assert remove_unused_listed_cards() == 1
+        assert conn.execute("SELECT COUNT(*) FROM accounts WHERE last4 IN ('6002','9001')").fetchone()[0] == 0
+        conn.execute(
+            "INSERT INTO accounts(id,name,currency,account_type,bank,last4,updated_at) VALUES('x','ICICI Credit Card','INR','CREDIT_CARD','ICICI','6002',1)")
+    assert migrate_remove_closed_card("ICICI", "6002") is True
     with connection() as conn:
-        left = {r["id"] for r in conn.execute("SELECT id FROM accounts WHERE last4 IN ('6002','9001')")}
-    assert left == {"icici-9001"}
+        assert conn.execute("SELECT COUNT(*) FROM accounts WHERE last4='6002'").fetchone()[0] == 0

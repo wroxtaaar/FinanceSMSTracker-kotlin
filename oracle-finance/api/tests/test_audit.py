@@ -353,22 +353,22 @@ def test_a_closed_card_with_nothing_owed_is_removed_but_its_history_stays(tmp_pa
     from app.ledger import migrations
     monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "closed.db"))
     db.init_db()
-    L.set_balance("old", "Old Card", "INR", "CREDIT_CARD", "ACME", "5145", 0)
+    L.set_balance("old", "Old Card", "INR", "CREDIT_CARD", "ACME", "7145", 0)
     L.set_manual_splitwise_total("INR", 0)
     from tests.test_self_transfer import Tx
-    L.sync_transaction(Tx(id="old:spend", amountMinor=36_654, type="DEBIT", bank="ACME", accountLast4="5145",
+    L.sync_transaction(Tx(id="old:spend", amountMinor=36_654, type="DEBIT", bank="ACME", accountLast4="7145",
                           accountType="CREDIT_CARD", paymentMethod="CARD", reference=None, timestamp=1_800_000_000_000))
     with connection() as conn:
-        conn.execute("UPDATE accounts SET balance_minor=0 WHERE last4='5145'")
+        conn.execute("UPDATE accounts SET balance_minor=0 WHERE last4='7145'")
     L.rebuild_manual_splitwise_total()
     before = L.get_manual_splitwise_total("INR")
-    assert migrations.migrate_remove_closed_card("ACME", "5145") is True
+    assert migrations.migrate_remove_closed_card("ACME", "7145") is True
     with connection() as conn:
-        assert conn.execute("SELECT COUNT(*) c FROM accounts WHERE last4='5145' AND account_type='CREDIT_CARD'").fetchone()["c"] == 0
+        assert conn.execute("SELECT COUNT(*) c FROM accounts WHERE last4='7145' AND account_type='CREDIT_CARD'").fetchone()["c"] == 0
         assert conn.execute("SELECT COUNT(*) c FROM transactions WHERE id='old:spend'").fetchone()["c"] == 1
     L.rebuild_manual_splitwise_total()
     assert L.get_manual_splitwise_total("INR") == before
-    assert migrations.migrate_remove_closed_card("ACME", "5145") is False
+    assert migrations.migrate_remove_closed_card("ACME", "7145") is False
 
 
 def test_a_closed_card_that_still_owes_money_is_kept(tmp_path, monkeypatch):
@@ -376,10 +376,10 @@ def test_a_closed_card_that_still_owes_money_is_kept(tmp_path, monkeypatch):
     from app.ledger import migrations
     monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "owing.db"))
     db.init_db()
-    L.set_balance("old", "Old Card", "INR", "CREDIT_CARD", "ACME", "5145", 50_000)
-    assert migrations.migrate_remove_closed_card("ACME", "5145") is False
+    L.set_balance("old", "Old Card", "INR", "CREDIT_CARD", "ACME", "7145", 50_000)
+    assert migrations.migrate_remove_closed_card("ACME", "7145") is False
     with connection() as conn:
-        assert conn.execute("SELECT COUNT(*) c FROM accounts WHERE last4='5145'").fetchone()["c"] == 1
+        assert conn.execute("SELECT COUNT(*) c FROM accounts WHERE last4='7145'").fetchone()["c"] == 1
 
 
 def test_phone_category_edit_reaches_a_gmail_only_row_but_a_gmail_rescan_does_not_undo_it(tmp_path, monkeypatch):

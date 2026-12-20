@@ -45,7 +45,6 @@ app=FastAPI(title="Oracle Finance API",version="1.0.0")
 init_db()
 repair_card_prefix_digits()
 repair_missing_balance_adjustments()
-remove_unused_listed_cards()
 
 # Repair the existing ledger once at startup as well as on every sync. This is
 # important for transfers that were already stored before the reference-aware
@@ -62,6 +61,8 @@ migrate_gmail_default_category()
 migrate_card_bill_reread()
 migrate_statement_reconciled_reversal()
 migrate_card_bill_pdf_rederive()
+migrate_remove_closed_card("ICICI", "6002")
+migrate_remove_closed_card("ICICI", "9001")
 # Splitwise is a materialized view of the canonical bank/card ledger.
 # Rebuild it after startup repairs so legacy incremental drift is corrected
 # immediately and every app reopen starts from the same source of truth.

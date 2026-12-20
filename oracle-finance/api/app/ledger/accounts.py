@@ -729,25 +729,3 @@ def add_receivable(item):
         VALUES(?,?,?,?,?,'OPEN',?)""",
         (item["id"],item["description"],item["amount_minor"],item["currency"],item.get("splitwise_expense_id"),now_ms()))
 
-
-# Cards the user removed from the Credit Cards list. Only an account that was never used is deleted.
-_REMOVED_CARDS = (("ICICI", "6002"), ("ICICI", "9001"))
-
-
-def remove_unused_listed_cards():
-    """Delete the listed cards when they hold nothing: zero balance, zero bill and no balance adjustment ever.
-
-    A card with history is left alone (its transactions would lose their account), so this is safe at startup."""
-    removed = 0
-    with connection() as conn:
-        for bank, last4 in _REMOVED_CARDS:
-            for a in conn.execute(
-                "SELECT id,balance_minor,bill_balance_minor FROM accounts "
-                "WHERE account_type='CREDIT_CARD' AND last4=? AND UPPER(COALESCE(bank,name)) LIKE ?",
-                (last4, f"%{bank}%"),
-            ).fetchall():
-                used = conn.execute("SELECT 1 FROM balance_adjustments WHERE account_id=? LIMIT 1", (a["id"],)).fetchone()
-                if int(a["balance_minor"]) == 0 and int(a["bill_balance_minor"]) == 0 and not used:
-                    conn.execute("DELETE FROM accounts WHERE id=?", (a["id"],))
-                    removed += 1
-    return removed
