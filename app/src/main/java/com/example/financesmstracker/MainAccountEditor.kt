@@ -154,9 +154,13 @@ private class CardRow(
     val account: OracleAccount,
     val bill: EditText,
     val active: EditText,
-    /** Usage bar + due date; rebuilt whenever the card's limit, due day or sharing changes. */
+    /** Usage bar + figures + due date; rebuilt whenever the card's limit, due day or sharing changes. */
     val summary: LinearLayout
-)
+) {
+    /** The tappable card name; shows the limit usage "(98%)" once the summary is drawn. */
+    var title: TextView? = null
+    var baseTitle: String = ""
+}
 
 private fun MainActivity.cardTitle(account: OracleAccount) = buildString {
     append(displayAccountName(account.name))
@@ -164,107 +168,69 @@ private fun MainActivity.cardTitle(account: OracleAccount) = buildString {
 }
 
 /**
- * Usage bar with the due date on the right. Cards that share one combined limit show the COMBINED
- * usage: the lighter bar is everything on the shared limit, the solid part is this card's own share.
+ * One card: a usage bar (the whole shared limit), a line "Bill · Active · Outstanding · Total limit" with this
+ * card's own figures, and the due date when this card has a bill. Returns the limit's usage percent for the title.
  */
 private fun MainActivity.renderCardSummary(
     container: LinearLayout,
     account: OracleAccount,
     accounts: List<OracleAccount>,
     meta: CardMeta
-) {
+): Int? {
     container.removeAllViews()
     val group = meta.sharedWith(account.id, accounts.map { it.id }).let { ids -> accounts.filter { it.id in ids } }
-    val shared = group.size > 1
     val limitMinor = meta.limitMinor(account.id)
     val dueDay = meta.dueDay(account.id)
-    val own = account.balanceMinor.coerceAtLeast(0L)
-    val combined = group.sumOf { it.balanceMinor.coerceAtLeast(0L) }
-
     val combinedSigned = group.sumOf { it.balanceMinor }
     val available = meta.availableMinor(account.id, combinedSigned)
+    val groupBills = billsOf(group, meta)
 
-    var usage: String? = null
-    if (limitMinor > 0 && available != null) {
-        val used = (limitMinor - available).coerceAtLeast(0L)
+    var percent: Int? = null
+    if (limitMinor > 0) {
+        val used = if (available != null) (limitMinor - available).coerceAtLeast(0L)
+        else group.sumOf { it.balanceMinor.coerceAtLeast(0L) }
         val usedPercent = HomeFormat.utilisationPercent(used, limitMinor)
+        percent = usedPercent
         container.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             // Solid = the Bill, lighter = all of the limit in use (Active spend and EMIs).
-            progress = HomeFormat.utilisationPercent(billsOf(group, meta).billMinor, limitMinor)
+            progress = HomeFormat.utilisationPercent(groupBills.billMinor, limitMinor)
             secondaryProgress = usedPercent
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8))
         })
-        usage = HomeFormat.limitLine(
-            formatMinor(billsOf(group, meta).outstandingMinor), formatMinor(limitMinor), usedPercent,
-            formatMinor(available.coerceAtLeast(0L)), showRemainingLimit(), shared
-        )
-    } else if (limitMinor > 0) {
-        val ownPercent = HomeFormat.utilisationPercent(own, limitMinor)
-        val groupPercent = HomeFormat.utilisationPercent(combined, limitMinor)
-        container.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progress = ownPercent
-            secondaryProgress = groupPercent
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8))
-        })
-        usage = if (shared) {
-            HomeFormat.limitLine(
-                formatMinor(combined), formatMinor(limitMinor), groupPercent,
-                formatMinor((limitMinor - combined).coerceAtLeast(0L)), showRemainingLimit(), shared = true
-            )
-        } else {
-            HomeFormat.limitLine(
-                formatMinor(own), formatMinor(limitMinor), ownPercent, formatMinor((limitMinor - own).coerceAtLeast(0L)),
-                showRemainingLimit()
-            )
-        }
     }
 
-    // Bill / Active spend of this card (or of the shared limit), read-only, above the editable boxes.
-    // Only this card's own Bill / Active spend. The EMIs held on a shared limit go on the card that owes the most.
-    val own1 = CardBills.of(listOf(account.billBalanceMinor), listOf(account.balanceMinor), null)
+    // This card's own figures. EMIs held on a shared limit go on the card that owes the most.
+    val mine = CardBills.of(listOf(account.billBalanceMinor), listOf(account.balanceMinor), null)
     val heaviest = group.maxWithOrNull(compareBy({ it.billBalanceMinor }, { it.balanceMinor }))
-    val emiHere = if (heaviest?.id == account.id) billsOf(group, meta).emiHeldMinor else 0L
-    own1.copy(emiHeldMinor = emiHere).line { formatMinor(it) }?.let { line ->
-        container.addView(caption(line).apply {
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(0, dp(4), 0, 0)
-        })
-    }
+    val emiHere = if (heaviest?.id == account.id) groupBills.emiHeldMinor else 0L
+    val figures = buildList {
+        add("Bill ${formatMinor(mine.billMinor)}")
+        add("Active ${formatMinor(mine.activeMinor)}")
+        add("Outstanding ${formatMinor(mine.outstandingMinor)}")
+        if (limitMinor > 0) add("Total limit ${formatMinor(limitMinor)}")
+        if (emiHere > 0) add("EMIs ${formatMinor(emiHere)}")
+    }.joinToString(" · ")
+    container.addView(caption(figures).apply {
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+        setPadding(0, dp(4), 0, 0)
+    })
 
-    var dueText: String? = null
-    var dueUrgent = false
     // The due date belongs to the card that has the bill, not to a card that only shares its limit.
     if (dueDay in 1..31 && account.billBalanceMinor > 0) {
         val days = HomeFormat.daysUntilDue(dueDay, System.currentTimeMillis())
-        dueText = HomeFormat.dueLabel(days)
-        dueUrgent = HomeFormat.dueIsUrgent(days)
-    }
-
-    val usageLine = usage
-    val dueLine = dueText
-    if (usageLine != null || dueLine != null) {
-        container.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        container.addView(TextView(this).apply {
+            text = HomeFormat.dueLabel(days)
+            textSize = 12f
+            gravity = Gravity.END
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            if (HomeFormat.dueIsUrgent(days)) setTextColor(Color.parseColor("#D64545"))
             setPadding(0, dp(2), 0, 0)
-            addView(
-                if (usageLine != null) caption(usageLine) else View(context),
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            )
-            if (dueLine != null) {
-                addView(TextView(context).apply {
-                    text = dueLine
-                    textSize = 12f
-                    gravity = Gravity.END
-                    setTypeface(typeface, android.graphics.Typeface.BOLD)
-                    if (dueUrgent) setTextColor(Color.parseColor("#D64545"))
-                }, LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginStart = dp(8) })
-            }
-        })
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
     }
+    return percent
 }
 
 /** Opens when the card name is tapped, so limit, due day and sharing take no space until needed. */
@@ -365,7 +331,10 @@ private fun MainActivity.showCreditCardsDialog(accounts: List<OracleAccount>, ti
         )
     }
 
-    fun renderSummaries() = rows.forEach { renderCardSummary(it.summary, it.account, accounts, meta) }
+    fun renderSummaries() = rows.forEach { row ->
+        val percent = renderCardSummary(row.summary, row.account, accounts, meta)
+        row.title?.text = row.baseTitle + (percent?.let { " ($it%)" } ?: "") + "  ▾"
+    }
 
     val total = accounts.groupBy { meta.groupOf(it.id) ?: it.id }.values
         .map { billsOf(it, meta) }.fold(CardBills(0, 0, 0), CardBills::plus)
@@ -384,6 +353,8 @@ private fun MainActivity.showCreditCardsDialog(accounts: List<OracleAccount>, ti
             addView(tile {
                 // Tap the name to set the limit, due day and shared limit.
                 addView(accountLabel(row.account, dp(2), dp(6)).apply {
+                    row.baseTitle = text.toString()
+                    row.title = this
                     text = "$text  ▾"
                     setOnClickListener { showCardSettingsDialog(row.account, accounts, meta) { renderSummaries() } }
                 })
