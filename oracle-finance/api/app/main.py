@@ -62,7 +62,6 @@ migrate_gmail_default_category()
 migrate_card_bill_reread()
 migrate_statement_reconciled_reversal()
 migrate_card_bill_pdf_rederive()
-migrate_remove_closed_card("HSBC", "5145")
 # Splitwise is a materialized view of the canonical bank/card ledger.
 # Rebuild it after startup repairs so legacy incremental drift is corrected
 # immediately and every app reopen starts from the same source of truth.

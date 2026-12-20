@@ -143,7 +143,7 @@ def connection():
 
 def _card_bank_label(bank):
     return {"ICICI": "ICICI", "SBI": "SBI", "HDFC": "HDFC",
-            "INDUSIND": "IndusInd"}.get(bank, bank.title())
+            "INDUSIND": "IndusInd", "HSBC": "HSBC"}.get(bank, bank.title())
 
 def init_db():
     with connection() as conn:
@@ -278,7 +278,7 @@ def init_db():
         ]
         for bank, last4 in (
             ("ICICI", "1012"), ("ICICI", "0005"),
-            ("SBI", "0065"), ("INDUSIND", "3526"),
+            ("SBI", "0065"), ("INDUSIND", "3526"), ("HSBC", "5145"),
         ):
             configured_cards.append((
                 f"{bank.lower()}-card-{last4}", f"{_card_bank_label(bank)} Credit Card",

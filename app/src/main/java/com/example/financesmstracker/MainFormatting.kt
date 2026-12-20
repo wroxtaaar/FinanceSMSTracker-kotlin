@@ -30,6 +30,7 @@ internal fun cardProductName(accountType: String, last4: String?): String? {
         "8001" -> "ICICI Platinum"
         "0005" -> "ICICI Coral"
         "1012" -> "ICICI Amazon Pay"
+        "5145" -> "HSBC Visa Platinum"
         else -> return null
     }
     return "$name $last4"
