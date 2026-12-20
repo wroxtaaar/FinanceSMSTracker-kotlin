@@ -222,7 +222,11 @@ private fun MainActivity.renderCardSummary(
     }
 
     // Bill / Active spend of this card (or of the shared limit), read-only, above the editable boxes.
-    billsOf(group, meta).line { formatMinor(it) }?.let { line ->
+    // Only this card's own Bill / Active spend. The EMIs held on a shared limit go on the card that owes the most.
+    val own1 = CardBills.of(listOf(account.billBalanceMinor), listOf(account.balanceMinor), null)
+    val heaviest = group.maxWithOrNull(compareBy({ it.billBalanceMinor }, { it.balanceMinor }))
+    val emiHere = if (heaviest?.id == account.id) billsOf(group, meta).emiHeldMinor else 0L
+    own1.copy(emiHeldMinor = emiHere).line { formatMinor(it) }?.let { line ->
         container.addView(caption(line).apply {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(0, dp(4), 0, 0)
@@ -231,8 +235,8 @@ private fun MainActivity.renderCardSummary(
 
     var dueText: String? = null
     var dueUrgent = false
-    // No due date when nothing is owed (the card, or any card sharing its limit, has no bill).
-    if (dueDay in 1..31 && group.any { it.billBalanceMinor > 0 }) {
+    // The due date belongs to the card that has the bill, not to a card that only shares its limit.
+    if (dueDay in 1..31 && account.billBalanceMinor > 0) {
         val days = HomeFormat.daysUntilDue(dueDay, System.currentTimeMillis())
         dueText = HomeFormat.dueLabel(days)
         dueUrgent = HomeFormat.dueIsUrgent(days)
@@ -260,12 +264,6 @@ private fun MainActivity.renderCardSummary(
                 ).apply { marginStart = dp(8) })
             }
         })
-    }
-    if (shared) {
-        val names = group.filter { it.id != account.id }.joinToString(", ") {
-            displayAccountName(it.name) + (it.last4?.let { l4 -> " ••$l4" } ?: "")
-        }
-        container.addView(caption("One limit shared with $names"))
     }
 }
 
@@ -352,8 +350,10 @@ private fun MainActivity.showCardSettingsDialog(
 
 private fun MainActivity.showCreditCardsDialog(accounts: List<OracleAccount>, title: String) {
     val meta = cardMeta()
-    // The card with the most outstanding comes first.
-    val rows = accounts.sortedByDescending { it.balanceMinor }.map { account ->
+    // The card with the biggest bill comes first.
+    val rows = accounts.sortedWith(
+        compareByDescending<OracleAccount> { it.billBalanceMinor.coerceAtLeast(0L) }.thenByDescending { it.balanceMinor }
+    ).map { account ->
         // Bill is never negative. Active Spend = outstanding - Bill and may be
         // negative: paying more than the bill, or a refund, leaves a credit.
         val billMinor = account.billBalanceMinor.coerceAtLeast(0L)
