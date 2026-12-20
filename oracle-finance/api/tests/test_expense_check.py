@@ -412,3 +412,27 @@ def test_old_missing_rows_are_skipped_once_and_today_keeps_its_dots(tmp_path, mo
     ids = S.missing_ids()["ids"]
     assert "old1" not in ids and "today1" in ids
     assert S.skip_missing_before_cutoff() == 0   # runs only once
+
+
+def test_changing_a_credit_from_borrowed_to_payment_leaves_only_one_entry(tmp_path, monkeypatch):
+    from tests.test_self_transfer import Tx
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "kind.db"))
+    db.init_db()
+    _configure(monkeypatch)
+    L.set_balance("axis", "Axis", "INR", "BANK_ACCOUNT", "AXIS", "1111", 1_000_000)
+    L.set_manual_splitwise_total("INR", 0)
+    L.sync_transaction(Tx(id="sms:c", amountMinor=6_824_774, type="CREDIT", bank="AXIS", accountLast4="1111",
+                          reference=None, timestamp=NOON))
+    store = {}
+    monkeypatch.setattr(S, "_login", lambda s: {})
+    monkeypatch.setattr(S, "_records", lambda s, h, coll: (
+        [{"id": "g1", "name": "Aaqib", "members": [ME, DAD]}] if coll == "groups"
+        else [{"id": ME, "name": "Me", "isUser": True}, {"id": DAD, "name": "Dad", "isUser": True}] if coll == "people"
+        else []))
+    monkeypatch.setattr(S, "_upsert", lambda s, h, rec, deleted=False, coll="expenses": store.__setitem__((coll, rec["id"]), rec))
+    monkeypatch.setattr(S, "_fetch_record", lambda s, coll, rid: dict(store[(coll, rid)]) if (coll, rid) in store and not store[(coll, rid)].get("deleted") else None)
+
+    S.add_expense(["sms:c"], "Payment", "g1", DAD, borrowed=True)
+    S.add_expense(["sms:c"], "Payment", "g1", DAD)  # now a payment
+    live = sorted(c for (c, _), r in store.items() if c in ("expenses", "settlements") and not r.get("deleted"))
+    assert live == ["settlements"]

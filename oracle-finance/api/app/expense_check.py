@@ -930,6 +930,15 @@ def add_expense(transaction_ids, description, group_id, payer_id, now_ms=None, b
         raise ExpenseError("Expense did not keep the entry. Nothing was linked; try again.")
     if before:
         _log_activity(s, "edit", coll, before, now_ms, after=record)
+    if replaced:
+        # A payment and an expense built from the same rows share one id, in two different collections. Changing
+        # the kind (borrowed <-> payment) must remove the record left in the other one, or it shows twice.
+        other = "expenses" if coll == "settlements" else "settlements"
+        stale = _fetch_record(s, other, record["id"])
+        if stale:
+            _log_activity(s, "delete", other, stale, now_ms)
+            _authed(s, lambda h: _upsert(
+                s, h, {"id": record["id"], "deleted": True, "updatedAt": now_ms}, deleted=True, coll=other))
     if kind == "expense" and not old_ids and not replaced:  # a brand-new expense: show it in the local copy straight away
         apply_expense_to_cache(record, group["name"] if group else "", 1)
     else:
