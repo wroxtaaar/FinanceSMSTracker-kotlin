@@ -21,7 +21,7 @@ internal fun formatMinor(minor: Long): String = IndianMoney.format(minor)
 internal fun cardProductName(accountType: String, last4: String?): String? {
     if (!accountType.equals("CREDIT_CARD", ignoreCase = true) || last4 == null) return null
     val name = when (last4) {
-        "1175" -> "Axis ACE"
+        "1175" -> "Axis Ace"
         "9206" -> "Axis Airtel"
         "3526" -> "IndusInd Signature Legend"
         "0065" -> "SBI Octane"
