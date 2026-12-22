@@ -23,6 +23,12 @@ class ExpenseSplitLogicTest {
         assertEquals(0L, ExpenseSplitLogic.remaining(100_00, listOf(part(60_00), part(40_00))))
     }
 
+    @Test fun severalTransactionsMustBeSplitToTheLastPaisa() {
+        assertNotNull(ExpenseSplitLogic.problem(100_00, listOf(part(30_00)), exact = true))
+        assertNotNull(ExpenseSplitLogic.problem(100_00, listOf(part(60_00), part(50_00)), exact = true))
+        assertNull(ExpenseSplitLogic.problem(100_00, listOf(part(60_00), part(40_00)), exact = true))
+    }
+
     @Test fun overAllocationAndBlanksAreRefused() {
         assertNotNull(ExpenseSplitLogic.problem(100_00, listOf(part(70_00), part(40_00))))
         assertNotNull(ExpenseSplitLogic.problem(100_00, listOf(part(50_00, " "))))

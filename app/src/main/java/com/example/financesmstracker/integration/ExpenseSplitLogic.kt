@@ -18,11 +18,12 @@ object ExpenseSplitLogic {
     fun remaining(totalMinor: Long, parts: List<ExpensePart>): Long = totalMinor - allocated(parts)
 
     /** Null when the parts can be sent, otherwise what to tell the user. */
-    fun problem(totalMinor: Long, parts: List<ExpensePart>): String? = when {
+    fun problem(totalMinor: Long, parts: List<ExpensePart>, exact: Boolean = false): String? = when {
         parts.isEmpty() -> "Add at least one part"
         parts.any { it.amountMinor <= 0 } -> "Every part needs an amount"
         parts.any { it.description.isBlank() } -> "Every part needs a description"
         remaining(totalMinor, parts) < 0 -> "The parts add up to more than the transaction"
+        exact && remaining(totalMinor, parts) > 0 -> "The parts must add up to the whole total"
         else -> null
     }
 

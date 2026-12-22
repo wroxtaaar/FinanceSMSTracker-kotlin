@@ -279,6 +279,25 @@ class FinanceSyncClient(
         return post("/api/v1/expense/split", JSONObject().put("transactionId", transactionId).put("parts", array).toString())
     }
 
+    /** The total of several transactions written to Expense as parts (each with its own group and payer). */
+    fun splitExpenseMany(transactionIds: List<String>, parts: List<ExpensePart>): Result<String> {
+        if (baseUrl.isBlank()) return Result.failure(IllegalStateException("Oracle URL is not configured"))
+        if (token.isBlank()) return Result.failure(IllegalStateException("Oracle sync token is not configured"))
+        val array = org.json.JSONArray()
+        parts.forEach {
+            array.put(JSONObject().apply {
+                put("description", it.description)
+                if (it.groupId != null) put("groupId", it.groupId)
+                put("payerId", it.payerId)
+                put("amountMinor", it.amountMinor)
+            })
+        }
+        return post(
+            "/api/v1/expense/split-many",
+            JSONObject().put("transactionIds", org.json.JSONArray(transactionIds)).put("parts", array).toString()
+        )
+    }
+
     /** The user says this bank debit and this card credit are one payment of the card bill. */
     fun pairCardPayment(debitId: String, creditId: String): Result<String> =
         post("/api/v1/expense/card-pair", JSONObject().put("debitId", debitId).put("creditId", creditId).toString())

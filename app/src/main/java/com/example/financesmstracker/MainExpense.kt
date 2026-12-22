@@ -154,6 +154,11 @@ internal fun MainActivity.setupExpenseSelection() {
         }.start()
     }
 
+    val splitButton = findViewById<Button>(R.id.selectionSplit)
+    splitButton.setOnClickListener {
+        val chosen = adapter.selectedTransactions()
+        if (chosen.size >= 2) showSplitExpenseDialog(chosen, null) { adapter.clearSelection() }
+    }
     adapter.onSelectionChanged = { n ->
         backCallback.isEnabled = n > 0
         bar.visibility = if (n > 0) View.VISIBLE else View.GONE
@@ -162,6 +167,9 @@ internal fun MainActivity.setupExpenseSelection() {
         if (n > 0) refreshAddLabel()
         pairAlready = false
         refreshPairButton()
+        splitButton.visibility = adapter.selectedTransactions().let { sel ->
+            if (sel.size >= 2 && sel.none { it.transactionType == TransactionType.CREDIT }) View.VISIBLE else View.GONE
+        }
         mergeButton.visibility =
             if (CardPaymentPairLogic.mergeCandidate(adapter.selectedTransactions()) != null) View.VISIBLE else View.GONE
     }

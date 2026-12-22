@@ -602,6 +602,16 @@
             android:src="@drawable/ic_delete" />
 
         <Button
+            android:id="@+id/selectionSplit"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Split"
+            android:visibility="gone" />
+
+        <Button
             android:id="@+id/selectionPairCardPayment"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"

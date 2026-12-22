@@ -24,8 +24,14 @@ import com.example.financesmstracker.parser.TransactionType
  * less than the transaction (the amber dot stays until they cover all of it) but never to more.
  * Parts in the Personal group stay out of Splitwise; parts in other groups count.
  */
-internal fun MainActivity.showSplitExpenseDialog(tx: Transaction, link: ExpenseLink?, onDone: () -> Unit = {}) {
-    if (tx.transactionType == TransactionType.CREDIT) {
+internal fun MainActivity.showSplitExpenseDialog(tx: Transaction, link: ExpenseLink?, onDone: () -> Unit = {}) =
+    showSplitExpenseDialog(listOf(tx), link, onDone)
+
+/** Several spends selected together: their total is split over groups, and the parts must cover all of it. */
+internal fun MainActivity.showSplitExpenseDialog(txs: List<Transaction>, link: ExpenseLink?, onDone: () -> Unit = {}) {
+    val multi = txs.size > 1
+    val tx = txs.first()
+    if (txs.any { it.transactionType == TransactionType.CREDIT }) {
         Toast.makeText(this, "Only a spend can be split", Toast.LENGTH_SHORT).show()
         return
     }
@@ -36,7 +42,8 @@ internal fun MainActivity.showSplitExpenseDialog(tx: Transaction, link: ExpenseL
         return
     }
     val oracleId = oracleIdOf(tx)
-    val totalMinor = tx.amountPaise.toLong()
+    val oracleIds = txs.map { oracleIdOf(it) }
+    val totalMinor = txs.sumOf { it.amountPaise.toLong() }
     val people = options.people.filter { it.isUser }.ifEmpty { options.people }
     val prefs = getSharedPreferences("expense_prefs", android.content.Context.MODE_PRIVATE)
     val groupNames = listOf("No group") + options.groups.map { it.name }
@@ -49,7 +56,8 @@ internal fun MainActivity.showSplitExpenseDialog(tx: Transaction, link: ExpenseL
         setPadding(dp(20), dp(4), dp(20), dp(8))
     }
     box.addView(TextView(this).apply {
-        text = (tx.merchantName ?: tx.bank ?: "Transaction") + "  " + ExpenseSplitLogic.money(totalMinor)
+        text = (if (multi) "${txs.size} transactions" else (tx.merchantName ?: tx.bank ?: "Transaction")) +
+            "  " + ExpenseSplitLogic.money(totalMinor)
         setTypeface(typeface, android.graphics.Typeface.BOLD)
     })
     val remainingView = TextView(this).apply { setPadding(0, dp(4), 0, dp(8)) }
@@ -74,10 +82,11 @@ internal fun MainActivity.showSplitExpenseDialog(tx: Transaction, link: ExpenseL
         remainingView.text = when {
             left < 0 -> "Over by " + ExpenseSplitLogic.money(-left)
             left == 0L -> "All of it is split"
+            multi -> ExpenseSplitLogic.money(left) + " left to split (the parts must cover the whole total)"
             else -> ExpenseSplitLogic.money(left) + " left (it stays marked as not added until it is covered)"
         }
         remainingView.alpha = if (left < 0) 1f else 0.75f
-        sheet.positiveEnabled = ExpenseSplitLogic.problem(totalMinor, parts) == null
+        sheet.positiveEnabled = ExpenseSplitLogic.problem(totalMinor, parts, exact = multi) == null
     }
 
     fun addRow(part: ExpensePart?) {
@@ -145,7 +154,7 @@ internal fun MainActivity.showSplitExpenseDialog(tx: Transaction, link: ExpenseL
         title = "Split into parts",
         body = androidx.core.widget.NestedScrollView(this).apply { addView(box) },
         positiveText = "Save",
-        neutralText = if (link?.linked == true || link?.split == true) "Remove" else null,
+        neutralText = if (!multi && (link?.linked == true || link?.split == true)) "Remove" else null,
         onNeutral = {
             oracleExecutor.execute {
                 val result = FinanceSyncClient(this@showSplitExpenseDialog).removeFromExpense(oracleId)
@@ -166,18 +175,19 @@ internal fun MainActivity.showSplitExpenseDialog(tx: Transaction, link: ExpenseL
         }
     ) { s ->
         val parts = readParts()
-        val problem = ExpenseSplitLogic.problem(totalMinor, parts)
+        val problem = ExpenseSplitLogic.problem(totalMinor, parts, exact = multi)
         if (problem != null) {
             Toast.makeText(this, problem, Toast.LENGTH_SHORT).show()
             return@formSheet
         }
         s.positiveEnabled = false
         oracleExecutor.execute {
-            val result = FinanceSyncClient(this@showSplitExpenseDialog).splitExpense(oracleId, parts)
+            val result = if (multi) FinanceSyncClient(this@showSplitExpenseDialog).splitExpenseMany(oracleIds, parts)
+            else FinanceSyncClient(this@showSplitExpenseDialog).splitExpense(oracleId, parts)
             runOnUiThread {
                 result.onSuccess {
                     if (ExpenseSplitLogic.remaining(totalMinor, parts) == 0L) {
-                        ExpenseLinkedCache.markLinked(this@showSplitExpenseDialog, listOf(oracleId))
+                        ExpenseLinkedCache.markLinked(this@showSplitExpenseDialog, oracleIds)
                     }
                     refreshExpenseMissing()
                     refreshExpenseTotalQuietly(force = true)
@@ -194,7 +204,7 @@ internal fun MainActivity.showSplitExpenseDialog(tx: Transaction, link: ExpenseL
     }
     sheet.positive.text = "Save"
 
-    val existing = link?.parts.orEmpty()
+    val existing = if (multi) emptyList() else link?.parts.orEmpty()
     if (existing.isNotEmpty()) existing.forEach { addRow(it) } else {
         // Start with two rows: the first one carries the whole amount so the user only has to cut it down.
         addRow(null); addRow(null)
