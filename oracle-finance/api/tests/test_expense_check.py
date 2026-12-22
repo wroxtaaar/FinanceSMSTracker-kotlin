@@ -4,6 +4,7 @@ from app import db
 from app import ledger as L
 from app import expense_check as S
 from tests.test_self_transfer import sms_debit
+from app.db import connection
 
 SINCE = S.track_from_ms("2026-11-25")
 NOON = SINCE + 12 * 3_600_000
@@ -436,3 +437,45 @@ def test_changing_a_credit_from_borrowed_to_payment_leaves_only_one_entry(tmp_pa
     S.add_expense(["sms:c"], "Payment", "g1", DAD)  # now a payment
     live = sorted(c for (c, _), r in store.items() if c in ("expenses", "settlements") and not r.get("deleted"))
     assert live == ["settlements"]
+
+
+def test_the_total_of_several_spends_is_split_over_groups_and_removing_one_frees_all(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "many.db"))
+    db.init_db()
+    _configure(monkeypatch)
+    L.set_balance("axis", "Axis", "INR", "BANK_ACCOUNT", "AXIS", "1111", 1_000_000)
+    L.set_manual_splitwise_total("INR", 0)
+    L.sync_transaction(sms_debit(ts=NOON, amount=10_000, id="sms:a"))
+    L.sync_transaction(sms_debit(ts=NOON + 60_000, amount=5_000, id="sms:b"))
+    store = {}
+    monkeypatch.setattr(S, "_login", lambda s: {})
+    monkeypatch.setattr(S, "_records", lambda s, h, coll: (
+        [{"id": "g1", "name": "Ghar", "members": [ME, DAD]}, {"id": "g2", "name": "Personal", "members": [ME]}] if coll == "groups"
+        else [{"id": ME, "name": "Me", "isUser": True}, {"id": DAD, "name": "Dad", "isUser": True}] if coll == "people"
+        else []))
+    monkeypatch.setattr(S, "_upsert", lambda s, h, rec, deleted=False, coll="expenses": store.__setitem__((coll, rec["id"]), rec))
+    monkeypatch.setattr(S, "_fetch_record", lambda s, coll, rid: dict(store[(coll, rid)]) if (coll, rid) in store and not store[(coll, rid)].get("deleted") else None)
+
+    with pytest.raises(S.ExpenseError):  # must cover the whole total
+        S.split_many_expense(["sms:a", "sms:b"], [{"groupId": "g1", "payerId": ME, "amountMinor": 12_000}])
+    with pytest.raises(S.ExpenseError):
+        S.split_many_expense(["sms:a"], [{"groupId": "g1", "payerId": ME, "amountMinor": 10_000}])
+
+    out = S.split_many_expense(["sms:a", "sms:b"], [
+        {"groupId": "g1", "payerId": ME, "amountMinor": 12_000, "description": "Saman"},
+        {"groupId": "g2", "payerId": ME, "amountMinor": 3_000, "description": "Mine"}])
+    assert out["transactions"] == 2
+    live = [r for (c, _), r in store.items() if c == "expenses" and not r.get("deleted")]
+    assert sorted(r["amount"] for r in live) == [3_000, 12_000]
+    assert all(r["ledgerIds"] == [] for r in live)
+    # a is fully covered by the first part (10,000); b is 2,000 from the first part and 3,000 from the second
+    big = next(r for r in live if r["amount"] == 12_000)
+    assert big["partShares"] == {"sms:a": 10_000, "sms:b": 2_000}
+    assert S._part_totals_of(live) == {"sms:a": 10_000, "sms:b": 5_000}
+    with connection() as conn:
+        assert S._local_fully_split(conn) == {"sms:a", "sms:b"}
+
+    S.remove_expense("sms:b")  # one row leaving frees the whole bundle
+    assert [r for (c, _), r in store.items() if c == "expenses" and not r.get("deleted")] == []
+    with connection() as conn:
+        assert S._local_fully_split(conn) == set()
