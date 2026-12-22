@@ -158,6 +158,14 @@ internal fun MainActivity.setupExpenseSelection() {
     splitButton.setOnClickListener {
         val chosen = adapter.selectedTransactions()
         if (chosen.size >= 2) showSplitExpenseDialog(chosen, null) { adapter.clearSelection() }
+        else if (chosen.size == 1) {
+            // One transaction: look up what is already written (so existing parts are shown), then open the sheet.
+            val tx = chosen[0]
+            oracleExecutor.execute {
+                val link = FinanceSyncClient(this).fetchExpenseLink(oracleIdOf(tx)).getOrNull()
+                runOnUiThread { showSplitExpenseDialog(tx, link) { adapter.clearSelection() } }
+            }
+        }
     }
     adapter.onSelectionChanged = { n ->
         backCallback.isEnabled = n > 0
@@ -168,7 +176,7 @@ internal fun MainActivity.setupExpenseSelection() {
         pairAlready = false
         refreshPairButton()
         splitButton.visibility = adapter.selectedTransactions().let { sel ->
-            if (sel.size >= 2 && sel.none { it.transactionType == TransactionType.CREDIT }) View.VISIBLE else View.GONE
+            if (sel.isNotEmpty() && sel.none { it.transactionType == TransactionType.CREDIT }) View.VISIBLE else View.GONE
         }
         mergeButton.visibility =
             if (CardPaymentPairLogic.mergeCandidate(adapter.selectedTransactions()) != null) View.VISIBLE else View.GONE
