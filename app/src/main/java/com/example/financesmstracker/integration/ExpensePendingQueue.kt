@@ -81,6 +81,8 @@ object ExpensePendingLogic {
     fun isRetryable(message: String?): Boolean {
         if (message.isNullOrBlank()) return true
         if (message.contains("not configured", ignoreCase = true)) return false
+        // The transaction itself may still be on its way to the server (a new SMS not yet synced): wait and retry.
+        if (message.contains("Transaction not found", ignoreCase = true)) return true
         val code = Regex("""HTTP\s+(\d{3})""").find(message)?.groupValues?.get(1)?.toIntOrNull() ?: return true
         return code >= 500 || code == 408 || code == 429
     }
@@ -238,6 +240,8 @@ object ExpensePendingQueue {
                     continue
                 }
 
+                // Send any transaction changes still waiting on the phone first, so the server knows the row.
+                runCatching { com.example.financesmstracker.integration.FinanceSyncService(app).flush() }
                 val result = FinanceSyncClient(app).addToExpense(next.oracleIds, next.description, next.groupId, next.payerId, next.borrowed)
                 val error = result.exceptionOrNull()?.let { it.message ?: it.toString() }
                 if (error == null) ExpenseLinkedCache.markLinked(app, next.oracleIds) // the buttons now say "Update"
