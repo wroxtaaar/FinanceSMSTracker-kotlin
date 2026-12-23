@@ -65,4 +65,15 @@ class CardPaymentPairLogicTest {
         assertNull(CardPaymentPairLogic.mergeCandidate(listOf(credit, debit)))
         assertNull(CardPaymentPairLogic.mergeCandidate(listOf(credit)))
     }
+
+    @Test
+    fun severalCopiesMergeIntoOneAndAMisreadCardNumberLoses() {
+        val good = credit.copy(id = 30, accountLastFour = "3526", merchantName = "Credit Card Bill Payment", timestamp = 9L)
+        val misread1 = credit.copy(id = 31, accountLastFour = "23", merchantName = "Credit Card Bill Payment", timestamp = 1L)
+        val misread2 = credit.copy(id = 32, accountLastFour = "23", merchantName = "Credit Card Bill Payment", timestamp = 2L)
+        val plan = CardPaymentPairLogic.mergePlan(listOf(misread1, misread2, good))!!
+        assertEquals(30L, plan.first.id)
+        assertEquals(setOf(31L, 32L), plan.second.map { it.id }.toSet())
+        assertNull(CardPaymentPairLogic.mergePlan(listOf(good, good.copy(id = 33, accountLastFour = "9999"))))
+    }
 }

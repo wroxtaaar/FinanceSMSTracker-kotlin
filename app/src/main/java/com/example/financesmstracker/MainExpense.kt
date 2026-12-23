@@ -103,20 +103,22 @@ internal fun MainActivity.setupExpenseSelection() {
     // two apps): keep one, drop the other, so the card's Bill is lowered once.
     val mergeButton = findViewById<Button>(R.id.selectionMergeCredits)
     mergeButton.setOnClickListener {
-        val (keep, drop) = CardPaymentPairLogic.mergeCandidate(adapter.selectedTransactions()) ?: return@setOnClickListener
+        val (keep, drops) = CardPaymentPairLogic.mergePlan(adapter.selectedTransactions()) ?: return@setOnClickListener
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Merge into one payment?")
             .setMessage(
-                "These two credits are the same ${rupees(keep.amountPaise.toLong())} payment to the same card. " +
-                    "Keep the one named \"${keep.merchantName ?: "Unknown payee"}\" and remove the other?"
+                "These ${drops.size + 1} credits are the same ${rupees(keep.amountPaise.toLong())} payment to the same card. " +
+                    "Keep the one named \"${keep.merchantName ?: "Unknown payee"}\" and remove the other ${drops.size}?"
             )
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Merge") { _, _ ->
-                if (repository.voidTransaction(drop.id) > 0) {
-                    FinanceSyncBridge.enqueueVoidedTransaction(this, drop.id)
-                    ExpenseMissingCache.remove(this, setOf(oracleIdOf(drop)))
-                    adapter.setMissing(ExpenseMissingCache.all(this))
+                drops.forEach { drop ->
+                    if (repository.voidTransaction(drop.id) > 0) {
+                        FinanceSyncBridge.enqueueVoidedTransaction(this, drop.id)
+                        ExpenseMissingCache.remove(this, setOf(oracleIdOf(drop)))
+                    }
                 }
+                adapter.setMissing(ExpenseMissingCache.all(this))
                 adapter.clearSelection()
                 loadTransactions()
                 refreshExpenseMissing()
@@ -179,7 +181,7 @@ internal fun MainActivity.setupExpenseSelection() {
             if (sel.isNotEmpty() && sel.none { it.transactionType == TransactionType.CREDIT }) View.VISIBLE else View.GONE
         }
         mergeButton.visibility =
-            if (CardPaymentPairLogic.mergeCandidate(adapter.selectedTransactions()) != null) View.VISIBLE else View.GONE
+            if (CardPaymentPairLogic.mergePlan(adapter.selectedTransactions()) != null) View.VISIBLE else View.GONE
     }
     findViewById<Button>(R.id.selectionAddToExpense).setOnClickListener {
         val chosen = adapter.selectedTransactions()

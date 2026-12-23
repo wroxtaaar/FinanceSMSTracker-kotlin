@@ -27,19 +27,29 @@ object CardPaymentPairLogic {
      */
     fun mergeCandidate(chosen: List<Transaction>): Pair<Transaction, Transaction>? {
         if (chosen.size != 2) return null
-        val (a, b) = chosen
+        val plan = mergePlan(chosen) ?: return null
+        return plan.first to plan.second.first()
+    }
+
+    /**
+     * (row to keep, rows to drop) when two or more credits of the same amount and bank are selected: one payment
+     * reported several times. The kept row is the one named as a bill payment, then the one with full card digits
+     * (a misread such as "23" for 3526 loses), then the earlier one. Two different full card numbers never merge.
+     */
+    fun mergePlan(chosen: List<Transaction>): Pair<Transaction, List<Transaction>>? {
+        if (chosen.size < 2) return null
         if (chosen.any { it.transactionType != TransactionType.CREDIT || it.accountType != AccountType.CREDIT_CARD }) return null
-        if (a.amountPaise != b.amountPaise || !a.currency.equals(b.currency, ignoreCase = true)) return null
-        val digitsA = a.accountLastFour?.trim().orEmpty()
-        val digitsB = b.accountLastFour?.trim().orEmpty()
-        if (digitsA.isNotEmpty() && digitsB.isNotEmpty() && digitsA != digitsB) return null
-        if (!a.bank.orEmpty().trim().equals(b.bank.orEmpty().trim(), ignoreCase = true)) return null
+        val first = chosen.first()
+        if (chosen.any { it.amountPaise != first.amountPaise || !it.currency.equals(first.currency, ignoreCase = true) }) return null
+        if (chosen.any { !it.bank.orEmpty().trim().equals(first.bank.orEmpty().trim(), ignoreCase = true) }) return null
+        val fullDigits = chosen.mapNotNull { it.accountLastFour?.trim()?.takeIf { d -> d.length >= 4 } }.toSet()
+        if (fullDigits.size > 1) return null
         fun named(t: Transaction) = t.merchantName.orEmpty().contains("bill payment", ignoreCase = true)
-        val keepA = when {
-            named(a) != named(b) -> named(a)
-            else -> a.timestamp <= b.timestamp
-        }
-        return if (keepA) a to b else b to a
+        fun full(t: Transaction) = (t.accountLastFour?.trim()?.length ?: 0) >= 4
+        val keep = chosen.sortedWith(
+            compareByDescending<Transaction> { named(it) }.thenByDescending { full(it) }.thenBy { it.timestamp }
+        ).first()
+        return keep to chosen.filter { it !== keep }
     }
 
     const val MERGE_TEXT = "Merge"
