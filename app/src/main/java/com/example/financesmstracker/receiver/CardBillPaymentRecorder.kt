@@ -46,24 +46,12 @@ object CardBillPaymentRecorder {
             // for a payment the card already confirmed is not another credit. Equal payments
             // are still told apart by the bank: only when your bank accounts show no more debits of that amount than
             // the card already has credits is this notice the same payment again.
-            run {
-                val sameAmount = repository.getTransactionsByAmount(parsed.amountPaise)
-                val credits = com.example.financesmstracker.transfer.CardPaymentMatch.findAll(
-                    candidates = sameAmount,
-                    amountPaise = parsed.amountPaise,
-                    last4 = parsed.cardLastFour,
-                    aroundMs = timestamp,
-                    bank = parsed.cardBank
+            if (com.example.financesmstracker.transfer.CardPaymentMatch.isRepeatOfRecorded(
+                    repository.getTransactionsByAmount(parsed.amountPaise), parsed.amountPaise,
+                    parsed.cardLastFour, parsed.cardBank, timestamp
                 )
-                val debits = sameAmount.count {
-                    it.transactionType == TransactionType.DEBIT &&
-                        it.accountType == com.example.financesmstracker.parser.AccountType.BANK_ACCOUNT &&
-                        kotlin.math.abs(it.timestamp - timestamp) <=
-                        com.example.financesmstracker.transfer.CardPaymentMatch.WINDOW_MS
-                }
-                if (credits.isNotEmpty() && debits <= credits.size) {
-                    return "Settlement notice for a payment already recorded (row ${credits.first().id}); no new row"
-                }
+            ) {
+                return "Settlement notice for a payment already recorded; no new row"
             }
 
             // The same words ("Payment of INR 10000 has been received towards your ... card on 13-12-26") are sent

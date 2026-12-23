@@ -52,7 +52,8 @@ object CardPaymentMatch {
             it.transactionType == TransactionType.CREDIT &&
                 it.accountType == AccountType.CREDIT_CARD &&
                 it.amountPaise == amountPaise &&
-                (if (digits.isNotEmpty()) it.accountLastFour?.trim() == digits
+                (if (digits.isNotEmpty() && !it.accountLastFour.isNullOrBlank()) it.accountLastFour?.trim() == digits
+                // A notice or row that names no card digits can only be matched by issuer.
                 else it.bank?.trim().equals(issuer, ignoreCase = true)) &&
                 abs(it.timestamp - aroundMs) <=
                 (if (confirmationsAreOnePayment && it.smsHash.startsWith(CONFIRMATION_PREFIX)) SAME_MESSAGE_WINDOW_MS
@@ -60,5 +61,26 @@ object CardPaymentMatch {
                 (!onlyManual || it.smsHash.startsWith(MANUAL_PREFIX) ||
                     (confirmationsAreOnePayment && it.smsHash.startsWith(CONFIRMATION_PREFIX)))
         }
+    }
+
+    /**
+     * True when this notice is the same payment the card already has as a credit: there is an existing credit and
+     * your bank accounts show no more debits of that amount than the card has credits. Equal payments made
+     * separately are told apart by their own bank debits.
+     */
+    fun isRepeatOfRecorded(
+        sameAmount: List<Transaction>,
+        amountPaise: Long,
+        last4: String?,
+        bank: String?,
+        aroundMs: Long
+    ): Boolean {
+        val credits = findAll(sameAmount, amountPaise, last4, aroundMs, bank = bank)
+        if (credits.isEmpty()) return false
+        val debits = sameAmount.count {
+            it.transactionType == TransactionType.DEBIT && it.accountType == AccountType.BANK_ACCOUNT &&
+                abs(it.timestamp - aroundMs) <= WINDOW_MS
+        }
+        return debits <= credits.size
     }
 }

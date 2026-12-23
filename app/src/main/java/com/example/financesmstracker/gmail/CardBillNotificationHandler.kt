@@ -78,6 +78,20 @@ internal object CardBillNotificationHandler {
                 return
             }
 
+            // The same payment may already be a credit that names no card digits, or one the bank's own notice made.
+            if (com.example.financesmstracker.transfer.CardPaymentMatch.isRepeatOfRecorded(
+                    repository.getTransactionsByAmount(parsed.amountPaise), parsed.amountPaise,
+                    parsed.cardLastFour, parsed.cardBank, sbn.postTime
+                )
+            ) {
+                com.example.financesmstracker.receiver.SmsHandlingLog.record(
+                    context, "CRED notification: " + (title ?: "-"), content,
+                    "Matched a card payment already recorded; no new row"
+                )
+                dismiss()
+                return
+            }
+
             val evidenceId = repository.insertSourceEvidence(evidence)
             if (evidenceId == -1L) {
                 Log.d(TAG, "Duplicate CRED card bill evidence skipped")
