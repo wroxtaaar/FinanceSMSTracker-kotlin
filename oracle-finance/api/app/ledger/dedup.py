@@ -332,7 +332,43 @@ class _DuplicateRepair:
         self._collapse_renamed_twins()
         self._collapse_referenced_groups()
         self._collapse_unreferenced_rows()
+        self._collapse_card_credit_mirrors()
         return self.repaired
+
+    def _collapse_card_credit_mirrors(self):
+        """A card's own e-mail confirmation and the phone's row for the same payment are one payment.
+
+        Equal part payments are separate, so this is deliberately narrow: same bank, same full card digits, same
+        amount, seconds apart, and each side has exactly one partner. The phone's row stays; an Expense entry the
+        e-mail copy already carries moves to it."""
+        mirrors = [r for r in self.rows if _is_card_bill_credit(r) and _is_mirror_id(r["id"])
+                   and str(r["id"]).startswith("gmail:") and str(r["id"]) not in self.assigned]
+        reals = [r for r in self.rows if _is_card_bill_credit(r) and not _is_mirror_id(r["id"])
+                 and str(r["id"]) not in self.assigned]
+
+        def digits(r):
+            d = str(r["account_last4"] or "").strip()
+            return d if len(d) >= 4 else ""
+
+        def partners(row, pool):
+            return [o for o in pool
+                    if int(o["amount_minor"]) == int(row["amount_minor"])
+                    and str(o["currency"]).strip().upper() == str(row["currency"]).strip().upper()
+                    and not _banks_conflict(o, row)
+                    and digits(o) and digits(o) == digits(row)
+                    and abs(int(o["timestamp"]) - int(row["timestamp"])) <= 120_000]
+
+        for mirror in mirrors:
+            found = partners(mirror, reals)
+            if len(found) != 1 or len(partners(found[0], mirrors)) != 1:
+                continue
+            real = found[0]
+            for table in ("expense_links", "expense_parts"):
+                has_real = self.conn.execute(f"SELECT 1 FROM {table} WHERE transaction_id=?", (str(real["id"]),)).fetchone()
+                if not has_real:
+                    self.conn.execute(f"UPDATE {table} SET transaction_id=? WHERE transaction_id=?",
+                                      (str(real["id"]), str(mirror["id"])))
+            self._repair_pair(real, mirror)
 
     def _enrich_canonical(self, canonical, duplicate):
         updates = {}

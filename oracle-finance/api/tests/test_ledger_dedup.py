@@ -892,3 +892,39 @@ def test_the_closed_icici_cards_are_not_in_the_roster_and_are_removed_when_prese
     assert migrate_remove_closed_card("ICICI", "6002") is True
     with connection() as conn:
         assert conn.execute("SELECT COUNT(*) FROM accounts WHERE last4='6002'").fetchone()[0] == 0
+
+
+def test_a_cards_email_confirmation_and_the_phone_row_seconds_apart_are_one_payment_and_the_link_moves():
+    from app.ledger import repair_duplicate_transactions, sync_transaction
+
+    class T:
+        def __init__(self, id, ts):
+            self.id = id
+            self.amountMinor = 3_220_100
+            self.currency = "INR"
+            self.type = "CREDIT"
+            self.paymentMethod = "UNKNOWN"
+            self.accountType = "CREDIT_CARD"
+            self.bank = "INDUSIND"
+            self.merchantOrPayee = "Credit Card Bill Payment"
+            self.accountLast4 = "3526"
+            self.reference = None
+            self.timestamp = ts
+            self.category = "TRANSFER"
+            self.confidence = 0.95
+
+    sync_transaction(T("423488-1526", 1797999507456))
+    sync_transaction(T("gmail:e48", 1797999502000))
+    # An unrelated equal payment hours later stays separate.
+    sync_transaction(T("423488-1600", 1797999502000 + 4 * 3600_000))
+    with connection() as conn:
+        conn.execute("INSERT INTO expense_links(transaction_id,expense_id,description,group_id,payer_id,amount_minor,created_at)"
+                     " VALUES('gmail:e48','led-x','Payment',NULL,'p',3220100,1797999600000)")
+    repair_duplicate_transactions()
+    with connection() as conn:
+        mail = conn.execute("SELECT status,duplicate_of FROM transactions WHERE id='gmail:e48'").fetchone()
+        active = [r["id"] for r in conn.execute("SELECT id FROM transactions WHERE status='ACTIVE'")]
+        link = conn.execute("SELECT transaction_id FROM expense_links").fetchall()
+    assert mail["status"] == "VOIDED" and mail["duplicate_of"] == "423488-1526"
+    assert sorted(active) == ["423488-1526", "423488-1600"]
+    assert [r["transaction_id"] for r in link] == ["423488-1526"]
