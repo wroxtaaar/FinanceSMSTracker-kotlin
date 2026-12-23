@@ -28,6 +28,16 @@ class CardBillPaymentSmsParserTest {
     }
 
     @Test
+    fun aDateAfterTheCardNameIsNotTakenAsCardDigits() {
+        val parsed = CardBillPaymentSmsParser.parse(
+            "INDUSB",
+            "Dear Customer, thank you for your Payment of INR 32,201.00 towards your IndusInd Bank Credit Card on 23-12-2026."
+        )!!
+        assertEquals("INDUSIND", parsed.cardBank?.uppercase())
+        assertNull(parsed.cardLastFour)
+    }
+
+    @Test
     fun ordinaryOffersAreNotCardPayments() {
         assertNull(
             CardBillPaymentSmsParser.parse(

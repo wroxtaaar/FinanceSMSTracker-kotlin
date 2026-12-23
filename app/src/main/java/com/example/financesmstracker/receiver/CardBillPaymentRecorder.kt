@@ -42,10 +42,11 @@ object CardBillPaymentRecorder {
                 confirmationsAreOnePayment = true
             )?.let { return "Matched a card payment already recorded (row ${it.id}); no new row" }
 
-            // A later settlement notice for a payment the card already confirmed is not another credit. Equal payments
+            // A later notice (settlement, or the same confirmation posted again after the 10-minute same-message window)
+            // for a payment the card already confirmed is not another credit. Equal payments
             // are still told apart by the bank: only when your bank accounts show no more debits of that amount than
             // the card already has credits is this notice the same payment again.
-            if (parsed.isSettlement) {
+            run {
                 val sameAmount = repository.getTransactionsByAmount(parsed.amountPaise)
                 val credits = com.example.financesmstracker.transfer.CardPaymentMatch.findAll(
                     candidates = sameAmount,
