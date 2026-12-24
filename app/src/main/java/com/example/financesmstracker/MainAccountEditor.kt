@@ -201,7 +201,7 @@ private fun MainActivity.renderCardSummary(
             limitLevelColor(HomeFormat.limitLevel(usedPercent))?.let { c ->
                 progressTintList = android.content.res.ColorStateList.valueOf(c)
                 secondaryProgressTintList = android.content.res.ColorStateList.valueOf(
-                    Color.argb(0x66, Color.red(c), Color.green(c), Color.blue(c))
+                    Color.argb(0x99, Color.red(c), Color.green(c), Color.blue(c))
                 )
             }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8))
@@ -355,7 +355,15 @@ private fun MainActivity.showCreditCardsDialog(accounts: List<OracleAccount>, ti
 
     fun renderSummaries() = rows.forEach { row ->
         val percent = renderCardSummary(row.summary, row.account, accounts, meta)
-        row.title?.text = row.baseTitle + (percent?.let { " ($it%)" } ?: "") + "  ▾"
+        val pctText = percent?.let { " ($it%)" } ?: ""
+        val titleText = row.baseTitle + pctText + "  ▾"
+        val warn = percent?.let { limitLevelColor(HomeFormat.limitLevel(it)) }
+        row.title?.text = if (warn != null && pctText.isNotEmpty()) {
+            android.text.SpannableString(titleText).apply {
+                val start = row.baseTitle.length
+                setSpan(android.text.style.ForegroundColorSpan(warn), start, start + pctText.length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        } else titleText
     }
 
     val total = accounts.groupBy { meta.groupOf(it.id) ?: it.id }.values
