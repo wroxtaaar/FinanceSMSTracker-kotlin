@@ -11,6 +11,7 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.ListView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -69,7 +70,11 @@ class ReviewActivity : AppCompatActivity() {
         conflictRecyclerView = findViewById(R.id.recyclerViewConflicts)
         emptyConflictText = findViewById(R.id.textViewNoConflicts)
 
-        adapter = ReviewAdapter(emptyList()) { evidence -> showEvidenceReview(evidence) }
+        adapter = ReviewAdapter(
+            emptyList(),
+            onReview = { evidence -> showEvidenceReview(evidence) },
+            onDismiss = { evidence -> confirmDismissEvidence(evidence) }
+        )
         recyclerView.layoutManager = LinearLayoutManager(this)
         recyclerView.adapter = adapter
 
@@ -391,22 +396,37 @@ class ReviewActivity : AppCompatActivity() {
                         "\n\nNo local transaction matches this evidence by amount, bank/account, direction, and time."
                 )
                 .setPositiveButton("Close", null)
+                .setNeutralButton("Dismiss") { _, _ -> confirmDismissEvidence(evidence) }
                 .show()
             return
         }
 
-        val labels = candidates.map { transactionLabel(it) }.toTypedArray()
+        val labels = candidates.map { transactionLabel(it) }
         var selected = -1
 
         val candidateSummary =
             "\n\nPossible matching transactions: " + candidates.size + "\n" +
-                "Select the transaction that represents the same real-world payment."
+                "Tap the transaction that represents the same real-world payment, then Match."
+
+        // A dialog that has a message does not show its choice list, so the details sit above the list in one view.
+        val list = ListView(this).apply {
+            choiceMode = ListView.CHOICE_MODE_SINGLE
+            adapter = ArrayAdapter(this@ReviewActivity, android.R.layout.simple_list_item_single_choice, labels)
+            setOnItemClickListener { _, _, position, _ -> selected = position }
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+            addView(TextView(this@ReviewActivity).apply { text = buildEvidenceDetails(evidence) + candidateSummary })
+            addView(list, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
 
         AlertDialog.Builder(this)
             .setTitle("Match " + evidence.sourceType.name + " evidence")
-            .setMessage(buildEvidenceDetails(evidence) + candidateSummary)
-            .setSingleChoiceItems(labels, -1) { _, which -> selected = which }
+            .setView(body)
             .setNegativeButton("Cancel", null)
+            .setNeutralButton("Dismiss") { _, _ -> confirmDismissEvidence(evidence) }
             .setPositiveButton("Match") { _, _ ->
                 if (selected < 0) {
                     Toast.makeText(this, "Select a transaction first", Toast.LENGTH_SHORT).show()
@@ -425,6 +445,18 @@ class ReviewActivity : AppCompatActivity() {
                 } else {
                     Toast.makeText(this, "Could not match this evidence", Toast.LENGTH_LONG).show()
                 }
+            }
+            .show()
+    }
+
+    private fun confirmDismissEvidence(evidence: SourceEvidence) {
+        AlertDialog.Builder(this)
+            .setTitle("Dismiss this alert?")
+            .setMessage("It will leave this list without being linked to a transaction. No transaction is changed.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Dismiss") { _, _ ->
+                repository.dismissEvidence(evidence.id)
+                loadReviews()
             }
             .show()
     }

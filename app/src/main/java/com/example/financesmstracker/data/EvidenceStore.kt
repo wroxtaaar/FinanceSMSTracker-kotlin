@@ -328,6 +328,20 @@ internal class EvidenceStore(
         return null
     }
 
+    /** The user decided this alert needs no transaction: it leaves the review list without being linked to one. */
+    fun dismissEvidence(id: Long): Int {
+        val values = ContentValues().apply {
+            putNull(FinanceDatabaseHelper.COLUMN_EVIDENCE_TRANSACTION_ID)
+            put(FinanceDatabaseHelper.COLUMN_EVIDENCE_STATUS, EvidenceStatus.MATCHED.name)
+        }
+        return dbHelper.writableDatabase.update(
+            FinanceDatabaseHelper.TABLE_SOURCE_EVIDENCE,
+            values,
+            "${FinanceDatabaseHelper.COLUMN_EVIDENCE_ID} = ?",
+            arrayOf(id.toString())
+        )
+    }
+
     fun updateSourceEvidenceMatchPublic(id: Long, transactionId: Long, status: EvidenceStatus): Int {
         val db = dbHelper.writableDatabase
         val values = ContentValues().apply {

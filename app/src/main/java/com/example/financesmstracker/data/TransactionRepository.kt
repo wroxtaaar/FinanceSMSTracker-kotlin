@@ -387,6 +387,8 @@ class TransactionRepository(private val dbHelper: FinanceDatabaseHelper, private
     fun getCandidateTransactionsForEvidence(evidence: SourceEvidence): List<Transaction> =
         evidenceStore.getCandidateTransactionsForEvidence(evidence)
 
+    fun dismissEvidence(evidenceId: Long): Int = evidenceStore.dismissEvidence(evidenceId)
+
     fun resolveEvidenceToTransaction(evidenceId: Long, transactionId: Long): SourceEvidence? =
         evidenceStore.resolveEvidenceToTransaction(evidenceId, transactionId)
 

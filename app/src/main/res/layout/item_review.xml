@@ -51,12 +51,27 @@
             android:text="Needs review: AMBIGUOUS"
             android:textSize="12sp" />
 
-        <Button
-            android:id="@+id/buttonReviewItem"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="Review / Match" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/buttonReviewItem"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Review / Match" />
+
+            <Button
+                android:id="@+id/buttonDismissItem"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="Dismiss" />
+        </LinearLayout>
 
     </LinearLayout>
 </androidx.cardview.widget.CardView>

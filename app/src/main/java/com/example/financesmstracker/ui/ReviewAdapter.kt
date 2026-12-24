@@ -14,7 +14,8 @@ import java.util.Locale
 
 class ReviewAdapter(
     private var items: List<SourceEvidence>,
-    private val onReview: (SourceEvidence) -> Unit
+    private val onReview: (SourceEvidence) -> Unit,
+    private val onDismiss: (SourceEvidence) -> Unit = {}
 ) : RecyclerView.Adapter<ReviewAdapter.ReviewViewHolder>() {
 
     class ReviewViewHolder(view: View) : RecyclerView.ViewHolder(view) {
@@ -23,6 +24,7 @@ class ReviewAdapter(
         val details: TextView = view.findViewById(R.id.textViewReviewDetails)
         val status: TextView = view.findViewById(R.id.textViewReviewStatus)
         val button: Button = view.findViewById(R.id.buttonReviewItem)
+        val dismiss: Button = view.findViewById(R.id.buttonDismissItem)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ReviewViewHolder {
@@ -53,6 +55,7 @@ class ReviewAdapter(
         holder.details.text = "$bank • $account$reference\n$date"
         holder.status.text = "Needs review: ${evidence.status.name}"
 
+        holder.dismiss.setOnClickListener { onDismiss(evidence) }
         holder.button.setOnClickListener { onReview(evidence) }
         holder.itemView.setOnClickListener { onReview(evidence) }
     }
