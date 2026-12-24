@@ -186,16 +186,24 @@ private fun MainActivity.renderCardSummary(
     val groupBills = billsOf(group, meta)
 
     var percent: Int? = null
+    var lowLimitLevel = 0
     if (limitMinor > 0) {
         val used = if (available != null) (limitMinor - available).coerceAtLeast(0L)
         else group.sumOf { it.balanceMinor.coerceAtLeast(0L) }
         val usedPercent = HomeFormat.utilisationPercent(used, limitMinor)
         percent = usedPercent
+        lowLimitLevel = HomeFormat.limitLevel(usedPercent)
         container.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             // Solid = the Bill, lighter = all of the limit in use (Active spend and EMIs).
             progress = HomeFormat.utilisationPercent(groupBills.billMinor, limitMinor)
             secondaryProgress = usedPercent
+            limitLevelColor(HomeFormat.limitLevel(usedPercent))?.let { c ->
+                progressTintList = android.content.res.ColorStateList.valueOf(c)
+                secondaryProgressTintList = android.content.res.ColorStateList.valueOf(
+                    Color.argb(0x66, Color.red(c), Color.green(c), Color.blue(c))
+                )
+            }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8))
         })
     }
@@ -228,6 +236,11 @@ private fun MainActivity.renderCardSummary(
                 if (limitMinor > 0) caption("Total limit ${formatMinorShort(limitMinor)}") else View(context),
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             )
+            if (lowLimitLevel > 0) {
+                addView(limitChip(this@renderCardSummary, percent ?: 0, lowLimitLevel), LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8) })
+            }
             if (dueText != null) {
                 addView(TextView(context).apply {
                     text = dueText.second

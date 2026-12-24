@@ -159,11 +159,9 @@ private fun MainActivity.homeCardTile(group: List<OracleAccount>, meta: CardMeta
     val bills = billsOf(group, meta)
     val billLine = bills.line { formatMinor(it) }
 
-    val barColor = when {
-        usedPercent >= 80 -> Color.parseColor("#D64545")
-        usedPercent >= 50 -> Color.parseColor("#E08A1E")
-        else -> MaterialColors.getColor(this, com.google.android.material.R.attr.colorPrimary, Color.CYAN)
-    }
+    val level = HomeFormat.limitLevel(usedPercent)
+    val barColor = limitLevelColor(level)
+        ?: MaterialColors.getColor(this, com.google.android.material.R.attr.colorPrimary, Color.CYAN)
 
     val built = tile {
         isClickable = true
@@ -206,8 +204,38 @@ private fun MainActivity.homeCardTile(group: List<OracleAccount>, meta: CardMeta
             })
         }
         billLine?.let { addView(caption(it).apply { setPadding(0, dp(4), 0, 0); setTypeface(typeface, Typeface.BOLD) }) }
-        addView(caption(usage).apply { setPadding(0, dp(2), 0, 0) })
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, 0)
+            addView(caption(usage), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (limit > 0 && level > 0) addView(limitChip(this@homeCardTile, usedPercent, level))
+        })
     }
     AppTheme.styleCardTile(built)
     return built
+}
+
+/** Colour for how little of the limit is left; null while there is plenty. */
+internal fun limitLevelColor(level: Int): Int? = when (level) {
+    1 -> Color.parseColor("#E08A1E")
+    2 -> Color.parseColor("#E4572E")
+    3 -> Color.parseColor("#D32F2F")
+    else -> null
+}
+
+/** A small pill such as "8% left" tinted with the limit's warning colour. */
+internal fun limitChip(activity: MainActivity, usedPercent: Int, level: Int): TextView {
+    val color = limitLevelColor(level) ?: Color.GRAY
+    return TextView(activity).apply {
+        text = "${(100 - usedPercent).coerceAtLeast(0)}% left"
+        textSize = 11f
+        setTypeface(typeface, Typeface.BOLD)
+        setTextColor(color)
+        setPadding(activity.dp(8), activity.dp(2), activity.dp(8), activity.dp(2))
+        background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = activity.dp(10).toFloat()
+            setColor(Color.argb(0x33, Color.red(color), Color.green(color), Color.blue(color)))
+        }
+    }
 }

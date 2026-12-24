@@ -208,4 +208,12 @@ object HomeFormat {
     /** Share of the limit in use, 0..100 (rounded); 0 when no limit is set. A credit balance counts as 0. */
     fun utilisationPercent(outstandingMinor: Long, limitMinor: Long): Int =
         if (limitMinor <= 0) 0 else (outstandingMinor.coerceAtLeast(0) * 100 / limitMinor).coerceIn(0, 100).toInt()
+
+    /** How little of the limit is left: 0 = plenty, 1 = getting low (<=40% left), 2 = low (<=15%), 3 = almost gone (<=5%). */
+    fun limitLevel(usedPercent: Int): Int = when (100 - usedPercent) {
+        in Int.MIN_VALUE..5 -> 3
+        in 6..15 -> 2
+        in 16..40 -> 1
+        else -> 0
+    }
 }

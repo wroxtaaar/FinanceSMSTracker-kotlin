@@ -43,3 +43,11 @@ class CardPaymentRepeatTest {
         assertFalse(CardPaymentMatch.isRepeatOfRecorded(listOf(bankDebit), 1_530_800, "3526", "INDUSIND", now))
     }
 }
+
+class LimitLevelTest {
+    @org.junit.Test
+    fun theLessLimitIsLeftTheStrongerTheWarning() {
+        val levels = listOf(0, 59, 60, 84, 85, 94, 95, 100).map { com.example.financesmstracker.ui.HomeFormat.limitLevel(it) }
+        org.junit.Assert.assertEquals(listOf(0, 0, 1, 1, 2, 2, 3, 3), levels)
+    }
+}
