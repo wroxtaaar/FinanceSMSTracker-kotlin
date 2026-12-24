@@ -197,7 +197,7 @@ private fun MainActivity.homeCardTile(group: List<OracleAccount>, meta: CardMeta
                 progress = HomeFormat.utilisationPercent(bills.billMinor, limit)
                 secondaryProgress = usedPercent
                 progressTintList = ColorStateList.valueOf(barColor)
-                secondaryProgressTintList = ColorStateList.valueOf(Color.argb(0x66, Color.red(barColor), Color.green(barColor), Color.blue(barColor)))
+                secondaryProgressTintList = ColorStateList.valueOf(Color.argb(0x99, Color.red(barColor), Color.green(barColor), Color.blue(barColor)))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(6)
                 ).apply { topMargin = dp(8) }
@@ -208,7 +208,17 @@ private fun MainActivity.homeCardTile(group: List<OracleAccount>, meta: CardMeta
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(2), 0, 0)
-            addView(caption(usage), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(caption(usage).apply {
+                // The remaining amount itself takes the warning colour, so it reads at a glance.
+                val color = limitLevelColor(level)
+                val end = usage.indexOf(" left of ")
+                if (limit > 0 && color != null && end > 0) {
+                    text = android.text.SpannableString(usage).apply {
+                        setSpan(android.text.style.ForegroundColorSpan(color), 0, end, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, end, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             if (limit > 0 && level > 0) addView(limitChip(this@homeCardTile, usedPercent, level))
         })
     }
@@ -218,9 +228,9 @@ private fun MainActivity.homeCardTile(group: List<OracleAccount>, meta: CardMeta
 
 /** Colour for how little of the limit is left; null while there is plenty. */
 internal fun limitLevelColor(level: Int): Int? = when (level) {
-    1 -> Color.parseColor("#E08A1E")
-    2 -> Color.parseColor("#E4572E")
-    3 -> Color.parseColor("#D32F2F")
+    1 -> Color.parseColor("#F2A33A")
+    2 -> Color.parseColor("#FF7043")
+    3 -> Color.parseColor("#FF4D4D")
     else -> null
 }
 
