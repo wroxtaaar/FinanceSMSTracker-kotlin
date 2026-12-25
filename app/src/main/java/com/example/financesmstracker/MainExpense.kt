@@ -323,8 +323,11 @@ internal fun MainActivity.setupExpenseButtons(dialogView: View, tx: Transaction,
         }
         if (!link.configured || !link.eligible) return
         val job = ExpensePendingQueue.find(this, listOf(tx.id))
+        // The phone still shows an amber dot although the server remembers an entry: it was deleted in the Expense app.
+        val stale = link.linked && id in ExpenseMissingCache.all(this)
         add.visibility = View.VISIBLE
         add.text = when {
+            stale -> if (link.payment) "Add payment to Expense" else "Add to Expense (the old entry is gone)"
             job != null && job.failed -> "Not added · fix and retry"
             job != null -> "Adding to Expense… · update"
             link.payment && !link.linked -> "Add payment to Expense"
@@ -333,9 +336,10 @@ internal fun MainActivity.setupExpenseButtons(dialogView: View, tx: Transaction,
             link.together > 1 -> "Update in Expense (with ${link.together - 1} other)"
             else -> "Update in Expense"
         }
-        skip.visibility = if (link.linked) View.GONE else View.VISIBLE
+        // Always available while the row carries a dot, so a dot can be removed from any transaction.
+        skip.visibility = if (link.linked && !stale) View.GONE else View.VISIBLE
         skip.isEnabled = true
-        skip.text = (if (link.handled) "Skipped · tap to undo" else "Skip: already in Expense / not for Expense") +
+        skip.text = (if (link.handled) "Dot removed · tap to undo" else "Remove amber dot (already in Expense / not for Expense)") +
             (link.note?.takeIf { !link.linked }?.let { "\n($it)" } ?: "")
         skip.setOnClickListener {
             skip.isEnabled = false
