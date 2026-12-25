@@ -479,3 +479,27 @@ def test_the_total_of_several_spends_is_split_over_groups_and_removing_one_frees
     assert [r for (c, _), r in store.items() if c == "expenses" and not r.get("deleted")] == []
     with connection() as conn:
         assert S._local_fully_split(conn) == set()
+
+
+def test_flight_ticket_card_spends_go_to_the_friends_group_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "auto.db"))
+    db.init_db()
+    _configure(monkeypatch)
+    monkeypatch.setenv("EXPENSE_AUTO_GROUP", "off")
+    assert S.auto_rule() is None
+    monkeypatch.delenv("EXPENSE_AUTO_GROUP")
+    assert S.auto_rule()["group"] == "Aaqib"
+    rows = [
+        {"id": "a", "description": "MAKEMYTRIP INDIA PVT", "accountType": "CREDIT_CARD"},
+        {"id": "b", "description": "Zomato", "accountType": "CREDIT_CARD"},
+        {"id": "c", "description": "Cleartrip", "accountType": "BANK_ACCOUNT"},
+    ]
+    friend = "u-aaqib"
+    monkeypatch.setattr(S, "_groups_people", lambda s, force=False, allow_stale=False: (
+        [{"id": "g", "name": "aaqib", "members": [ME, friend]}],
+        [{"id": ME, "isUser": True}, {"id": DAD, "isUser": True}, {"id": friend, "isUser": False}]))
+    calls = []
+    monkeypatch.setattr(S, "add_expense", lambda ids, desc, gid, payer, now_ms=None: calls.append((ids, desc, gid, payer)) or {"expenseId": "e1"})
+    assert S.auto_add_tickets(rows) == ["a"]           # only the card spend at a travel merchant
+    assert calls == [(["a"], "Ticket", "g", ME)]
+    assert S.auto_add_tickets(rows) == []              # never twice, even if the entry is deleted later

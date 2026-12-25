@@ -808,8 +808,12 @@ def missing_ids(currency="INR"):
     linked = local if remote is None else remote
     with connection() as conn:
         own_payments = own_card_payment_pairs(rows, _manual_pairs(conn))
-    missing = [r["id"] for r in rows
-               if r["id"] not in handled and r["id"] not in linked and r["id"] not in own_payments]
+    missing_rows = [r for r in rows
+                    if r["id"] not in handled and r["id"] not in linked and r["id"] not in own_payments]
+    if remote is not None:
+        added = set(auto_add_tickets(missing_rows))
+        missing_rows = [r for r in missing_rows if r["id"] not in added]
+    missing = [r["id"] for r in missing_rows]
     aliases = []
     with connection() as conn:
         for start in range(0, len(missing), 500):
@@ -820,6 +824,73 @@ def missing_ids(currency="INR"):
     aliases += [i.split("~", 1)[0] for i in missing if "~" in i and not str(i).startswith("gmail:")]
     out.update(ids=missing + aliases, checkedAgainstExpense=remote is not None)
     return out
+
+
+DEFAULT_AUTO_KEYWORDS = "makemytrip,make my trip,cleartrip,akbar,goibibo,ixigo,easemytrip,yatra"
+
+
+def auto_rule():
+    """The "my friend's tickets" rule: card spends at these travel merchants go to one group, paid by me,
+    owed in full by the other member. The group is "Aaqib" unless EXPENSE_AUTO_GROUP names another; "off" disables it."""
+    group = _env("AUTO_GROUP").strip() or "Aaqib"
+    if group.lower() == "off":
+        return None
+    words = [w.strip().lower() for w in (_env("AUTO_KEYWORDS") or DEFAULT_AUTO_KEYWORDS).split(",") if w.strip()]
+    return {"group": group, "keywords": words, "description": _env("AUTO_DESCRIPTION").strip() or "Ticket"} \
+        if group and words else None
+
+
+def auto_matches(row, keywords):
+    name = str(row.get("description") or row.get("merchant_or_payee") or "").lower()
+    return str(row.get("accountType") or row.get("account_type") or "").upper() == "CREDIT_CARD" \
+        and any(k in name for k in keywords)
+
+
+def auto_add_tickets(missing_rows, now_ms=None):
+    """Add the not-yet-added spends that match the rule to the friend's group. Each row is tried once only
+    (remembered in expense_auto_added), so removing the entry later is respected. Returns the ids added."""
+    rule = auto_rule()
+    if not rule:
+        return []
+    s = settings()
+    try:
+        groups, people = _groups_people(s, allow_stale=True)
+    except ExpenseError:
+        return []
+    group = next((g for g in groups if str(g.get("name") or "").strip().lower() == rule["group"].lower()), None)
+    members = list((group or {}).get("members") or [])
+    users = {p["id"] for p in people if p.get("isUser")}
+    mine = [m for m in members if m in users]
+    if not group or len(members) != 2 or len(mine) != 1:
+        return []
+    with connection() as conn:
+        done = {r["transaction_id"] for r in conn.execute("SELECT transaction_id FROM expense_auto_added")}
+    added = []
+    for r in missing_rows:
+        if r["id"] in done or not auto_matches(r, rule["keywords"]):
+            continue
+        now = now_ms or int(datetime.now(timezone.utc).timestamp() * 1000)
+        with connection() as conn:  # remember first: a failure is retried never, not forever
+            conn.execute("INSERT OR IGNORE INTO expense_auto_added(transaction_id,created_at) VALUES(?,?)", (r["id"], now))
+        try:
+            res = add_expense([r["id"]], rule["description"], group["id"], mine[0], now_ms=now)
+        except ExpenseError:
+            with connection() as conn:
+                if not conn.execute("SELECT 1 FROM expense_links WHERE transaction_id=?", (r["id"],)).fetchone():
+                    conn.execute("DELETE FROM expense_auto_added WHERE transaction_id=?", (r["id"],))
+            continue
+        with connection() as conn:
+            conn.execute("UPDATE expense_auto_added SET expense_id=? WHERE transaction_id=?",
+                         ((res or {}).get("expenseId") if isinstance(res, dict) else None, r["id"]))
+        added.append(r["id"])
+    return added
+
+
+def auto_added_since(since_ms):
+    with connection() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT transaction_id,expense_id,created_at FROM expense_auto_added WHERE created_at>=? ORDER BY created_at",
+            (since_ms,))]
 
 
 def linked_ids(transaction_ids):
