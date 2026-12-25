@@ -231,6 +231,7 @@ def compute_balances(people, groups, expenses, settlements, excluded=()):
     left out of `totalMinor`; `allMinor` is the sum of every group.
     """
     names = {g["id"]: g["name"] for g in groups}
+    solo = {g["id"]: g.get("members", 2) <= 1 for g in groups}
     users = [p for p in people if p.get("isUser")] or list(people)
 
     def net(me, exps, sets):
@@ -257,7 +258,8 @@ def compute_balances(people, groups, expenses, settlements, excluded=()):
             sets = [x for x in settlements if (x.get("groupId") or None) == gid]
             if not exps and not sets:
                 continue
-            rows.append({"id": gid, "name": names.get(gid) if gid else "Non-group expenses", "netMinor": net(user["id"], exps, sets)})
+            rows.append({"id": gid, "name": names.get(gid) if gid else "Non-group expenses", "netMinor": net(user["id"], exps, sets),
+                         "solo": bool(gid) and solo.get(gid, False)})
         out.append({"id": user["id"], "name": user.get("name") or "", "totalMinor": 0, "groups": rows})
     return G.apply_to_payload({"people": out}, {str(x) for x in excluded})
 
@@ -266,11 +268,12 @@ def balances(s=None):
     """Per-group balances straight from the Expense app (slow: reads every record). Use cached_balances."""
     s = s or settings()
     raw_groups, raw_people = _groups_people(s, force=True)  # a refresh must read the real thing
-    groups = [{"id": g["id"], "name": g.get("name") or ""} for g in raw_groups]
+    groups = [{"id": g["id"], "name": g.get("name") or "", "members": len(g.get("members") or [])} for g in raw_groups]
     people = [{"id": p["id"], "name": p.get("name") or "", "isUser": bool(p.get("isUser"))} for p in raw_people]
     expenses, settlements = _authed(s, lambda h: (_records(s, h, "expenses"), _records(s, h, "settlements")))
     with connection() as conn:
-        excluded = G.excluded_ids(conn, {g["id"]: g["name"] for g in groups})
+        excluded = G.excluded_ids(conn, {g["id"]: g["name"] for g in groups},
+                                  solo={g["id"] for g in groups if g.get("members", 2) <= 1})
     return compute_balances(people, groups, expenses, settlements, excluded)
 
 
