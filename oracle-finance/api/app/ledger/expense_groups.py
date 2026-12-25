@@ -32,14 +32,11 @@ def overrides(conn):
     return _ids(row["excluded_json"]), _ids(row["included_json"])
 
 
-def excluded_ids(conn, names, solo=None):
-    """Ids of the groups left out. `names` maps a group id to its name (used for the default rule only).
-    A group with only the user in it (a "Cash" group) owes nothing to anyone, so it is left out like Personal."""
+def excluded_ids(conn, names):
+    """Ids of the groups left out. `names` maps a group id to its name (used for the default rule only)."""
     off, on = overrides(conn)
     by_default = {str(gid) for gid, name in names.items() if gid and is_personal_name(name)}
-    if solo is None:
-        solo = solo_from_cache(conn)
-    return ((by_default | {str(x) for x in solo}) - on) | off
+    return (by_default - on) | off
 
 
 def names_from_cache(conn):
@@ -52,16 +49,6 @@ def names_from_cache(conn):
     except (TypeError, ValueError):
         return {}
     return {g["id"]: g.get("name") or "" for p in payload.get("people", []) for g in p.get("groups", []) if g.get("id")}
-
-
-def solo_from_cache(conn):
-    """Ids of the groups with nobody but the user, as saved with the balances."""
-    row = conn.execute("SELECT payload FROM expense_balance_cache WHERE id=1").fetchone()
-    try:
-        payload = json.loads(row["payload"]) if row else {}
-    except (TypeError, ValueError):
-        return set()
-    return {str(g["id"]) for p in payload.get("people", []) for g in p.get("groups", []) if g.get("id") and g.get("solo")}
 
 
 def excluded_for_ledger(conn):

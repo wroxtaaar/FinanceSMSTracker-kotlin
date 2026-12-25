@@ -519,3 +519,18 @@ def test_the_report_lists_auto_added_tickets_after_a_time(tmp_path, monkeypatch)
     assert out["group"] == "Aaqib" and [i["transactionId"] for i in out["items"]] == ["sms:t"]
     assert out["items"][0]["amountMinor"] == 500_000
     assert S.auto_added_report(100)["items"] == []
+
+
+def test_a_group_with_only_the_user_counts_money_out_and_back_like_a_shared_debit():
+    people = [{"id": "me", "name": "Me", "isUser": True}]
+    groups = [{"id": "cash", "name": "Cash", "members": 1}]
+    spent = {"id": "e1", "groupId": "cash", "payer": "me", "amount": 150_000, "splits": {"me": 150_000}}
+    back = {"id": "s1", "groupId": "cash", "from": "me", "to": "me", "amount": 40_000}
+    out = S.compute_balances(people, groups, [spent], [])
+    assert out["people"][0]["groups"][0]["netMinor"] == 150_000 and out["people"][0]["totalMinor"] == 150_000
+    out = S.compute_balances(people, groups, [spent], [back])
+    assert out["people"][0]["totalMinor"] == 110_000
+    group = {"id": "cash", "members": ["me"]}
+    tx = [{"id": "t", "amount_minor": 40_000, "timestamp": 1_700_000_000_000, "merchant_or_payee": "ATM"}]
+    rec = S.build_settlement(tx, "Cash put in", group, "me", people, 1)
+    assert rec["from"] == "me" and rec["to"] == "me"

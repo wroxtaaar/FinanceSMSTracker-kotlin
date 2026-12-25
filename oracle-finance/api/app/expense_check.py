@@ -234,17 +234,23 @@ def compute_balances(people, groups, expenses, settlements, excluded=()):
     solo = {g["id"]: g.get("members", 2) <= 1 for g in groups}
     users = [p for p in people if p.get("isUser")] or list(people)
 
-    def net(me, exps, sets):
+    def net(me, exps, sets, alone=False):
+        """`alone`: a group with only the user in it (e.g. Cash). Money paid out of the bank counts in full, like
+        a debit that others owe, and a payment back (cash put into the bank) takes it off again."""
         total = 0
         for e in exps:
             share = (e.get("splits") or {}).get(me, 0)
-            if e.get("payer") == me:
+            if alone and e.get("payer") == me:
+                total += int(e.get("amount") or 0)
+            elif e.get("payer") == me:
                 total += int(e.get("amount") or 0) - share
             else:
                 total -= share
         for st in sets:
             amount = int(st.get("amount") or 0)
-            if st.get("from") == me:
+            if alone:
+                total -= amount
+            elif st.get("from") == me:
                 total += amount
             elif st.get("to") == me:
                 total -= amount
@@ -258,7 +264,7 @@ def compute_balances(people, groups, expenses, settlements, excluded=()):
             sets = [x for x in settlements if (x.get("groupId") or None) == gid]
             if not exps and not sets:
                 continue
-            rows.append({"id": gid, "name": names.get(gid) if gid else "Non-group expenses", "netMinor": net(user["id"], exps, sets),
+            rows.append({"id": gid, "name": names.get(gid) if gid else "Non-group expenses", "netMinor": net(user["id"], exps, sets, bool(gid) and solo.get(gid, False)),
                          "solo": bool(gid) and solo.get(gid, False)})
         out.append({"id": user["id"], "name": user.get("name") or "", "totalMinor": 0, "groups": rows})
     return G.apply_to_payload({"people": out}, {str(x) for x in excluded})
@@ -272,8 +278,7 @@ def balances(s=None):
     people = [{"id": p["id"], "name": p.get("name") or "", "isUser": bool(p.get("isUser"))} for p in raw_people]
     expenses, settlements = _authed(s, lambda h: (_records(s, h, "expenses"), _records(s, h, "settlements")))
     with connection() as conn:
-        excluded = G.excluded_ids(conn, {g["id"]: g["name"] for g in groups},
-                                  solo={g["id"] for g in groups if g.get("members", 2) <= 1})
+        excluded = G.excluded_ids(conn, {g["id"]: g["name"] for g in groups})
     return compute_balances(people, groups, expenses, settlements, excluded)
 
 
@@ -364,8 +369,11 @@ def apply_expense_to_cache(record, group_name, sign=1):
         delta = (int(record["amount"]) - share) if record["payer"] == person["id"] else -share
         gid = record.get("groupId") or None
         row = next((g for g in person["groups"] if g["id"] == gid), None)
+        alone = bool(gid) and (row.get("solo") if row else set((record.get("splits") or {})) <= {record["payer"]})
+        if alone and record["payer"] == person["id"]:
+            delta = int(record["amount"])
         if row is None:
-            row = {"id": gid, "name": group_name if gid else "Non-group expenses", "netMinor": 0}
+            row = {"id": gid, "name": group_name if gid else "Non-group expenses", "netMinor": 0, "solo": alone}
             person["groups"].append(row)
         row["netMinor"] += sign * delta
         if gid and not row.get("name"):
@@ -430,6 +438,8 @@ def build_settlement(txs, description, group, payer_id, people, now_ms):
         if payer_id not in group["members"]:
             raise ExpenseError("The payer is not a member of that group")
         others = [m for m in group["members"] if m != payer_id]
+        if not others and list(group["members"]) == [payer_id]:
+            others = [payer_id]  # a group with only the user (Cash): money put back is a payment to oneself
         users = {p["id"] for p in people if p["isUser"]}
         others.sort(key=lambda m: m not in users)  # the money lands with one of the two logins first
     else:

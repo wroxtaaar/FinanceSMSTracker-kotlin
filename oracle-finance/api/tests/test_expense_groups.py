@@ -117,16 +117,3 @@ def test_a_row_recorded_under_personal_adds_nothing_to_the_home_splitwise_total(
     assert L.get_manual_splitwise_total("INR") == 56_000
     S.set_group_counted("pers", False)
     assert L.get_manual_splitwise_total("INR") == 31_000
-
-
-def test_a_group_with_only_the_user_is_left_out_like_personal(tmp_path, monkeypatch):
-    import json
-    from app import db
-    from app.db import connection
-    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "solo.db"))
-    db.init_db()
-    payload = {"people": [{"id": "me", "groups": [{"id": "cash", "name": "Cash", "netMinor": 0, "solo": True},
-                                                  {"id": "home", "name": "Home", "netMinor": 5, "solo": False}]}]}
-    with connection() as conn:
-        conn.execute("INSERT OR REPLACE INTO expense_balance_cache(id,payload,updated_at) VALUES(1,?,0)", (json.dumps(payload),))
-        assert G.excluded_for_ledger(conn) == {"cash"}
