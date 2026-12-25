@@ -66,14 +66,6 @@ jobs:
           test -n "$APK"
           cp "$APK" FinanceApp.apk
 
-      - name: Keep the APK as a download
-        uses: actions/upload-artifact@v4
-        with:
-          name: FinanceSMSTracker-release-apk
-          path: FinanceApp.apk
-          if-no-files-found: error
-          retention-days: 30
-
       # Never for pull requests or branches other than main.
       - name: Upload to Firebase App Distribution
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
