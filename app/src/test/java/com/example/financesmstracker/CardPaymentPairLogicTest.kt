@@ -76,4 +76,11 @@ class CardPaymentPairLogicTest {
         assertEquals(setOf(31L, 32L), plan.second.map { it.id }.toSet())
         assertNull(CardPaymentPairLogic.mergePlan(listOf(good, good.copy(id = 33, accountLastFour = "9999"))))
     }
+
+    @Test
+    fun creditsHoursApartAreSeparatePaymentsAndNeverMerge() {
+        val a = credit.copy(id = 40, timestamp = 1_000_000L)
+        val b = credit.copy(id = 41, timestamp = 1_000_000L + 5 * 3_600_000L)
+        assertNull(CardPaymentPairLogic.mergePlan(listOf(a, b)))
+    }
 }

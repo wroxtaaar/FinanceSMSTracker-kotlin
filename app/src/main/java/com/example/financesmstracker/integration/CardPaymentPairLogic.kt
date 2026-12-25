@@ -42,6 +42,8 @@ object CardPaymentPairLogic {
         val first = chosen.first()
         if (chosen.any { it.amountPaise != first.amountPaise || !it.currency.equals(first.currency, ignoreCase = true) }) return null
         if (chosen.any { !it.bank.orEmpty().trim().equals(first.bank.orEmpty().trim(), ignoreCase = true) }) return null
+        // Copies of one payment arrive minutes apart; credits hours apart are separate payments.
+        if (chosen.maxOf { it.timestamp } - chosen.minOf { it.timestamp } > 60L * 60 * 1000) return null
         val fullDigits = chosen.mapNotNull { it.accountLastFour?.trim()?.takeIf { d -> d.length >= 4 } }.toSet()
         if (fullDigits.size > 1) return null
         fun named(t: Transaction) = t.merchantName.orEmpty().contains("bill payment", ignoreCase = true)
