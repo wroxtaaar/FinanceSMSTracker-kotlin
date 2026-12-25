@@ -76,9 +76,24 @@ class TransactionAdapter(
     private var missingServerIds: Set<String> = emptySet()
     private var dotRows: Set<Long> = emptySet()
 
+    /** When on, only the transactions with an amber dot are listed (tap the dot count in the first header to toggle). */
+    private var onlyDotted = false
+
+    private fun visibleTransactions(): List<Transaction> {
+        if (onlyDotted && dotRows.isEmpty()) onlyDotted = false
+        return if (onlyDotted) transactions.filter { it.id in dotRows } else transactions
+    }
+
+    private fun toggleOnlyDotted() {
+        onlyDotted = !onlyDotted
+        rows = build(visibleTransactions())
+        notifyDataSetChanged()
+    }
+
     fun setMissing(serverIds: Set<String>) {
         missingServerIds = serverIds
         recomputeDots()
+        if (onlyDotted) rows = build(visibleTransactions())
         notifyDataSetChanged()
     }
 
@@ -193,9 +208,12 @@ class TransactionAdapter(
                 }
             }
             // First header: how many transactions still carry the amber dot (not in the Expense app), wherever they are in the list.
+            header.label.setOnClickListener(null)
+            header.label.isClickable = false
             if (position == 0 && dotRows.isNotEmpty()) {
                 val base = header.label.text.toString()
-                val tail = "   ● ${dotRows.size}"
+                val tail = "   ● ${dotRows.size}" + if (onlyDotted) "  ✕ show all" else "  ›"
+                header.label.setOnClickListener { toggleOnlyDotted() }
                 header.label.text = android.text.SpannableString(base + tail).apply {
                     setSpan(
                         android.text.style.ForegroundColorSpan(Color.parseColor("#E0A31E")),
@@ -317,8 +335,8 @@ class TransactionAdapter(
 
     fun updateData(newTransactions: List<Transaction>) {
         transactions = newTransactions
-        rows = build(newTransactions)
         recomputeDots()
+        rows = build(visibleTransactions())
         val ids = newTransactions.map { it.id }.toSet()
         if (selected.retainAll(ids)) onSelectionChanged(selected.size)
         notifyDataSetChanged()
