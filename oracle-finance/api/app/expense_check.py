@@ -403,7 +403,7 @@ def build_expense(txs, description, group, payer_id, people, now_ms):
     if not lines:
         names = [str(t["merchant_or_payee"] or "").strip() for t in txs]
         lines = [", ".join(dict.fromkeys(n for n in names if n)) or "Expense"]
-    title = ", ".join(lines)
+    title = "\n".join(lines)  # written on several lines stays on several lines
     if len(title) > DESCRIPTION_LIMIT:
         title = title[:DESCRIPTION_LIMIT - 1].rstrip() + "…"
     ids = [str(t["id"]) for t in txs]

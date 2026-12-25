@@ -20,7 +20,7 @@ def test_one_row_becomes_one_expense_owed_in_full_by_the_other_person():
                           {"id": "g1", "members": [ME, DAD]}, ME, [], 111)
     assert rec["amount"] == 28_500 and rec["payer"] == ME and rec["createdBy"] == ME
     assert rec["splits"] == {DAD: 28_500}
-    assert rec["description"] == "20 ka adrak, 20 ke tamatar, 55 ki pyaz"
+    assert rec["description"] == "20 ka adrak\n20 ke tamatar\n55 ki pyaz"
     assert rec["notes"] == "20 ka adrak\n20 ke tamatar\n55 ki pyaz"
     assert rec["ledgerId"] == "a" and rec["ledgerIds"] == ["a"] and rec["groupId"] == "g1"
     assert rec["date"] == "2026-11-25"
