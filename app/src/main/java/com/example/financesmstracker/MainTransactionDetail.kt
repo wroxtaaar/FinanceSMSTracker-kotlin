@@ -248,7 +248,12 @@ private fun MainActivity.markCardPayment(
         category = "TRANSFER",
         parserConfidence = 1.0f
     )
-    when (val rowId = repository.insertTransaction(credit)) {
+    var rowId = repository.insertTransaction(credit)
+    if (rowId == -1L && repository.deleteVoidedBySmsHash(credit.smsHash) > 0) {
+        // The earlier credit for this debit was merged away; a new one may be made.
+        rowId = repository.insertTransaction(credit)
+    }
+    when (rowId) {
         -1L -> Toast.makeText(this, "Already marked as a card payment", Toast.LENGTH_LONG).show()
         0L -> Toast.makeText(this, "Not saved: older than your cleared history", Toast.LENGTH_LONG).show()
         else -> {

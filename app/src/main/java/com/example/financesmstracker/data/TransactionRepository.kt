@@ -339,6 +339,17 @@ class TransactionRepository(private val dbHelper: FinanceDatabaseHelper, private
         )
     }
 
+    /**
+     * A row that was voided (for example merged away as a duplicate) still holds its unique smsHash, which would
+     * block the same manual action from being done again. Only a voided row is removed.
+     */
+    fun deleteVoidedBySmsHash(smsHash: String): Int =
+        dbHelper.writableDatabase.delete(
+            FinanceDatabaseHelper.TABLE_TRANSACTIONS,
+            "${FinanceDatabaseHelper.COLUMN_SMS_HASH} = ? AND ${FinanceDatabaseHelper.COLUMN_TRANSACTION_STATUS} = 'VOIDED'",
+            arrayOf(smsHash)
+        )
+
     fun deleteTransaction(id: Long): Int {
         val db = dbHelper.writableDatabase
 
