@@ -533,13 +533,14 @@ def gmail_callback(code:str="",state:str="",error:str="",x_sync_token:str=Header
 def gmail_sync_now(
     query:Optional[str]=None,
     historical:bool=False,
+    fast:bool=False,
     x_sync_token:str=Header(default="")
 ):
     require_token(x_sync_token)
     if os.getenv("GMAIL_ENABLED", "false").lower() != "true":
         raise HTTPException(403, "Gmail is disabled")
     try:
-        result = gmail_sync(query, historical=historical)
+        result = gmail_sync(query, historical=historical, fast=fast)
         rebuild_manual_splitwise_total()
         return result
     except Exception as exc: raise HTTPException(400,str(exc))

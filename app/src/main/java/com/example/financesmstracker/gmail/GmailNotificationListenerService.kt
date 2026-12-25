@@ -250,6 +250,9 @@ class GmailNotificationListenerService : NotificationListenerService() {
                 error = "No transaction amount/direction found"
             )
             logNotification(title, payloadText, "Ignored: no transaction amount/direction found")
+            if (OracleGmailPull.looksLikeBankMail(title, payloadText)) {
+                notificationExecutor.execute { triggerBackgroundGmailSync() }
+            }
             return
         }
 
@@ -513,11 +516,27 @@ class GmailNotificationListenerService : NotificationListenerService() {
         )
     }
 
+    /**
+     * Asks the server for a quick look at the last two days of bank e-mail (one search), then brings the new
+     * rows onto the phone. Runs at most once per debounce window, so a burst of notifications is one request.
+     */
     private fun triggerBackgroundGmailSync() {
-        // Gmail sync is intentionally disabled during SMS/notification testing.
-        // Keep notification parsing/reconciliation active, but never contact the
-        // Oracle Gmail sync endpoint from the notification listener.
-        Log.d(TAG, "Gmail background sync disabled; notification processing continues")
+        val now = SystemClock.elapsedRealtime()
+        val last = lastGmailSyncTriggerAt.get()
+        if (now - last < GMAIL_NOTIFICATION_DEBOUNCE_MS && last != 0L) return
+        if (!gmailSyncInFlight.compareAndSet(false, true)) return
+        lastGmailSyncTriggerAt.set(now)
+        gmailSyncExecutor.execute {
+            try {
+                val client = FinanceSyncClient(applicationContext)
+                client.triggerQuickGmailSync().onFailure { Log.w(TAG, "Quick Gmail sync failed: ${it.message}") }
+                OracleGmailPull.run(applicationContext)
+            } catch (error: Exception) {
+                Log.w(TAG, "Background Gmail sync failed", error)
+            } finally {
+                gmailSyncInFlight.set(false)
+            }
+        }
     }
 
 

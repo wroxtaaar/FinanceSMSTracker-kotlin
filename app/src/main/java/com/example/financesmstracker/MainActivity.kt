@@ -256,9 +256,10 @@ class MainActivity : AppCompatActivity() {
         buttonGmailSync.setOnClickListener {
             com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle("Sync Gmail?")
-                .setMessage("Gmail sync can take a while and temporarily make the rest of the app unresponsive. Start it now?")
+                .setMessage("Quick sync looks at the last 2 days of bank e-mail and takes a few seconds. Deep scan goes back 30 days and can take a while.")
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Sync now") { _, _ -> triggerManualGmailSync() }
+                .setNeutralButton("Deep scan (30 days)") { _, _ -> triggerManualGmailSync(deep = true) }
+                .setPositiveButton("Quick sync") { _, _ -> triggerManualGmailSync() }
                 .show()
         }
 

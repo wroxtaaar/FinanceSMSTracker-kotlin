@@ -435,13 +435,13 @@ internal fun MainActivity.showOracleSettingsDialog() {
     }
 }
 
-internal fun MainActivity.triggerManualGmailSync() {
+internal fun MainActivity.triggerManualGmailSync(deep: Boolean = false) {
     buttonGmailSync.isEnabled = false
     buttonGmailSync.text = "Syncing..."
     gmailSyncStatus.visibility = android.view.View.VISIBLE
 
     oracleExecutor.execute {
-        val result = FinanceSyncClient(this@triggerManualGmailSync).triggerGmailSync()
+        val result = FinanceSyncClient(this@triggerManualGmailSync).triggerGmailSync(deep)
 
         runOnUiThread {
             result.onSuccess { summary ->

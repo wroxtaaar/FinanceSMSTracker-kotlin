@@ -382,7 +382,14 @@ class FinanceSyncClient(
         }
     }
 
-    fun triggerGmailSync(): Result<GmailSyncResult> {
+    /** Two days of bank e-mail in one search: quick enough to run the moment a notification arrives. */
+    fun triggerQuickGmailSync(): Result<String> {
+        if (baseUrl.isBlank()) return Result.failure(IllegalStateException("Oracle URL is not configured"))
+        if (token.isBlank()) return Result.failure(IllegalStateException("Oracle sync token is not configured"))
+        return post("/api/v1/gmail/sync?fast=true", "{}")
+    }
+
+    fun triggerGmailSync(deep: Boolean = true): Result<GmailSyncResult> {
         if (baseUrl.isBlank()) return Result.failure(IllegalStateException("Oracle URL is not configured"))
         if (token.isBlank()) return Result.failure(IllegalStateException("Oracle sync token is not configured"))
 
@@ -390,7 +397,7 @@ class FinanceSyncClient(
         // missed during an earlier UIDVALIDITY/incremental-scan period can be
         // recovered, while the scheduled worker continues to use incremental mode.
         return post(
-            "/api/v1/gmail/sync?query=newer_than%3A30d&historical=true",
+            if (deep) "/api/v1/gmail/sync?query=newer_than%3A30d&historical=true" else "/api/v1/gmail/sync?fast=true",
             "{}"
         ).map { body ->
             val json = JSONObject(body)

@@ -94,10 +94,10 @@ def _google_service():
     return build("gmail", "v1", credentials=creds)
 
 
-def service(historical=False):
+def service(historical=False, fast=False):
     if _provider() == "imap":
         from .gmail_imap import IMAPService
-        return IMAPService(historical=historical)
+        return IMAPService(historical=historical, fast=fast)
 
     if _provider() == "oauth":
         return _google_service()
@@ -105,8 +105,8 @@ def service(historical=False):
     raise RuntimeError(f"Unsupported GMAIL_PROVIDER: {_provider()}")
 
 
-def sync(query=None, historical=False):
-    gmail_service = service(historical=historical)
+def sync(query=None, historical=False, fast=False):
+    gmail_service = service(historical=historical, fast=fast)
     try:
         return ingest_messages(
             gmail_service,

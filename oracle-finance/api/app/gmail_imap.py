@@ -194,7 +194,8 @@ class _Users:
 
 
 class IMAPService:
-    def __init__(self, historical=False):
+    def __init__(self, historical=False, fast=False):
+        self.fast = bool(fast)
         self.host = os.getenv("GMAIL_IMAP_HOST", "imap.gmail.com")
         self.port = int(os.getenv("GMAIL_IMAP_PORT", "993"))
         self.username = os.getenv("GMAIL_USERNAME", "").strip()
@@ -359,12 +360,58 @@ class IMAPService:
             # lookup is unavailable during startup/migration.
             return fallback
 
+    FAST_DOMAINS = (
+        "axis.bank.in", "axisbank.com", "icici.bank.in", "icicibank.com", "hdfcbank.net", "hdfcbank.bank.in",
+        "sbicard.com", "billdesk.in", "sbi.co.in", "sbi.bank.in", "indusind.com", "indusind.bank.in",
+    )
+
+    def _list_recent_fast(self, imap, max_results):
+        """One Gmail search for the last two days from the known banks, instead of 25 searches over weeks.
+        Returns None when Gmail refuses the search, so the normal scan runs instead."""
+        days = max(1, min(7, int(os.getenv("GMAIL_FAST_DAYS", "2"))))
+        raw = "newer_than:%dd from:(%s)" % (days, " OR ".join(self.FAST_DOMAINS))
+        try:
+            status, data = imap.uid("SEARCH", None, "X-GM-RAW", _quote_imap_string(raw))
+        except (OSError, imaplib.IMAP4.error):
+            return None
+        if status != "OK":
+            return None
+        uids = sorted((u.decode("ascii") for u in (data[0].split() if data and data[0] else [])), key=int, reverse=True)
+        uids = uids[: max(1, max_results)]
+        headers = {}
+        if uids:
+            status, header_data = imap.uid(
+                "FETCH", ",".join(uids), "(UID BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE MESSAGE-ID)])")
+            if status != "OK":
+                return None
+            for item in header_data or []:
+                if not (isinstance(item, tuple) and len(item) == 2 and isinstance(item[0], bytes)
+                        and isinstance(item[1], bytes)):
+                    continue
+                m = re.search(rb"\bUID\s+(\d+)", item[0])
+                if not m:
+                    continue
+                msg = email.message_from_bytes(item[1])
+                headers[m.group(1).decode("ascii")] = {
+                    "from": _decode_header_value(msg.get("From", "")),
+                    "subject": _decode_header_value(msg.get("Subject", "")),
+                }
+        messages = [dict({"id": f"{self.uidvalidity}:{u}"}, **headers.get(u, {})) for u in uids]
+        return {"messages": messages, "diagnostics": {
+            "folder": getattr(self, "folder", ""), "query": raw, "searchSuffix": "quick",
+            "senderSearchCounts": {"quick": len(uids)}, "candidateUidCount": len(uids),
+            "headerCount": len(headers), "senderCounts": {}}}
+
     def _list_messages(self, query, max_results):
         # Keep the optimized per-sender search pattern, but make the configured
         # Gmail query part of the actual IMAP SEARCH. The incremental SINCE
         # window is retained as an additional lower bound so normal syncs stay
         # bounded while explicit date queries are never silently ignored.
         imap = self._connect()
+        if getattr(self, "fast", False):
+            fast = self._list_recent_fast(imap, max_results)
+            if fast is not None:
+                return fast
         query_criteria = query_to_imap_search(query)
 
         # Historical syncs use the requested date window directly. Normal syncs
