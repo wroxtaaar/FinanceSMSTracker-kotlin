@@ -26,6 +26,7 @@ from .expense_check import (
     warm as expense_warm,
     linked_ids as expense_linked_ids,
     missing_ids as expense_missing_ids,
+    auto_added_report as expense_auto_added,
 )
 from .splitwise import (
     create_for_transaction,
@@ -352,6 +353,11 @@ def diagnostics_recent_text(limit:int=25,x_sync_token:str=Header(default="")):
 def expense_missing_api(x_sync_token:str=Header(default="")):
     """Ids of the transactions (since the start date) that are not in Expense yet: the phone draws a dot on them."""
     require_token(x_sync_token); return expense_missing_ids()
+
+@app.get("/api/v1/expense/auto-added")
+def expense_auto_added_api(after:int=0,x_sync_token:str=Header(default="")):
+    """Tickets the server put into the friend's group by itself since `after` (ms); the phone shows a notification."""
+    require_token(x_sync_token); return _expense_call(expense_auto_added,after)
 
 @app.post("/api/v1/expense/linked")
 def expense_linked_api(payload:ExpenseLinkedRequest,x_sync_token:str=Header(default="")):

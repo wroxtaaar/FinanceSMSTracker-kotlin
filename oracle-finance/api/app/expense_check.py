@@ -887,10 +887,23 @@ def auto_add_tickets(missing_rows, now_ms=None):
 
 
 def auto_added_since(since_ms):
+    """What the ticket rule added after `since_ms`, with what a notification needs to say."""
     with connection() as conn:
-        return [dict(r) for r in conn.execute(
-            "SELECT transaction_id,expense_id,created_at FROM expense_auto_added WHERE created_at>=? ORDER BY created_at",
-            (since_ms,))]
+        rows = conn.execute(
+            "SELECT a.transaction_id, a.expense_id, a.created_at, t.amount_minor, t.merchant_or_payee, t.account_last4, t.bank "
+            "FROM expense_auto_added a JOIN expense_links l ON l.transaction_id=a.transaction_id "
+            "LEFT JOIN transactions t ON t.id=a.transaction_id WHERE a.created_at>? ORDER BY a.created_at",
+            (since_ms,)).fetchall()
+    return [{"transactionId": r["transaction_id"], "expenseId": r["expense_id"], "createdAt": int(r["created_at"]),
+             "amountMinor": int(r["amount_minor"] or 0), "merchant": r["merchant_or_payee"] or "",
+             "last4": r["account_last4"] or "", "bank": r["bank"] or ""} for r in rows]
+
+
+def auto_added_report(since_ms):
+    """Runs the ticket rule on whatever is waiting, then lists what it added after `since_ms`."""
+    missing_ids()
+    rule = auto_rule()
+    return {"group": rule["group"] if rule else "", "items": auto_added_since(int(since_ms or 0))}
 
 
 def linked_ids(transaction_ids):

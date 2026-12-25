@@ -175,6 +175,9 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         AppTheme.edgeToEdge(this)
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4410)
         setContentView(R.layout.activity_main)
         AppTheme.styleHome(this)
         AppTheme.setupQuickActions(this)

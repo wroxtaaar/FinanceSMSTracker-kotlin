@@ -166,6 +166,13 @@ class FinanceSyncClient(
         }
     }
 
+    /** Raw JSON of the tickets the server added to the friend's Expense group after `afterMs`. */
+    fun fetchAutoAddedRaw(afterMs: Long): Result<String> {
+        if (baseUrl.isBlank()) return Result.failure(IllegalStateException("Oracle URL is not configured"))
+        if (token.isBlank()) return Result.failure(IllegalStateException("Oracle sync token is not configured"))
+        return get("/api/v1/expense/auto-added?after=$afterMs")
+    }
+
     /** Which of these transactions are already in Expense (asked of the server, which also resolves duplicates). */
     fun fetchExpenseLinked(ids: List<String>): Result<Set<String>> {
         if (baseUrl.isBlank()) return Result.failure(IllegalStateException("Oracle URL is not configured"))

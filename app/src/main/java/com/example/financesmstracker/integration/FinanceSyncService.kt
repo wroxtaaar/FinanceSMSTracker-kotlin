@@ -62,6 +62,7 @@ class FinanceSyncService(context: Context) {
             queue.rotate()
         }
         if (rejected != null) recordError(rejected)
+        if (sent > 0) runCatching { TicketNotifier.check(appContext) }
         return if (rejected != null) Result.failure(rejected) else Result.success(sent)
     }
 

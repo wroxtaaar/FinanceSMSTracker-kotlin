@@ -503,3 +503,19 @@ def test_flight_ticket_card_spends_go_to_the_friends_group_once(tmp_path, monkey
     assert S.auto_add_tickets(rows) == ["a"]           # only the card spend at a travel merchant
     assert calls == [(["a"], "Ticket", "g", ME)]
     assert S.auto_add_tickets(rows) == []              # never twice, even if the entry is deleted later
+
+
+def test_the_report_lists_auto_added_tickets_after_a_time(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "rep.db"))
+    db.init_db()
+    _configure(monkeypatch)
+    L.set_balance("axis", "Axis", "INR", "BANK_ACCOUNT", "AXIS", "1111", 1_000_000)
+    L.sync_transaction(sms_debit(ts=NOON, amount=500_000, id="sms:t"))
+    with connection() as conn:
+        conn.execute("INSERT INTO expense_links(transaction_id,expense_id,amount_minor,created_at) VALUES('sms:t','e1',500000,5)")
+        conn.execute("INSERT INTO expense_auto_added(transaction_id,expense_id,created_at) VALUES('sms:t','e1',100)")
+    monkeypatch.setattr(S, "missing_ids", lambda *a, **k: {})
+    out = S.auto_added_report(50)
+    assert out["group"] == "Aaqib" and [i["transactionId"] for i in out["items"]] == ["sms:t"]
+    assert out["items"][0]["amountMinor"] == 500_000
+    assert S.auto_added_report(100)["items"] == []
