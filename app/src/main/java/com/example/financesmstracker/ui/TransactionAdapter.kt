@@ -192,6 +192,17 @@ class TransactionAdapter(
                     header.label.setTextColor(ink)
                 }
             }
+            // First header: how many transactions still carry the amber dot (not in the Expense app), wherever they are in the list.
+            if (position == 0 && dotRows.isNotEmpty()) {
+                val base = header.label.text.toString()
+                val tail = "   ● ${dotRows.size}"
+                header.label.text = android.text.SpannableString(base + tail).apply {
+                    setSpan(
+                        android.text.style.ForegroundColorSpan(Color.parseColor("#E0A31E")),
+                        base.length, base.length + tail.length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                }
+            }
             header.total.text = if (row.spentMinor > 0) IndianMoney.signed(row.spentMinor, credit = false) else ""
             return
         }

@@ -39,6 +39,16 @@ class CardPaymentRepeatTest {
     }
 
     @Test
+    fun aLaterRealPaymentIsNewEvenWhenAnEarlierOneWasRecordedTwice() {
+        val hour = 3_600_000L
+        val earlyDebit = row(10, TransactionType.DEBIT, AccountType.BANK_ACCOUNT, "3370").copy(timestamp = now - 5 * hour)
+        val credit1 = row(11, TransactionType.CREDIT, AccountType.CREDIT_CARD, "9206").copy(timestamp = now - 5 * hour + 60_000)
+        val credit2 = row(12, TransactionType.CREDIT, AccountType.CREDIT_CARD, "9206").copy(timestamp = now - 5 * hour + 180_000)
+        val laterDebit = row(13, TransactionType.DEBIT, AccountType.BANK_ACCOUNT, "3370").copy(timestamp = now - 120_000)
+        assertFalse(CardPaymentMatch.isRepeatOfRecorded(listOf(earlyDebit, credit1, credit2, laterDebit), 1_530_800, "9206", "INDUSIND", now))
+    }
+
+    @Test
     fun withNoCreditYetTheNoticeIsNew() {
         assertFalse(CardPaymentMatch.isRepeatOfRecorded(listOf(bankDebit), 1_530_800, "3526", "INDUSIND", now))
     }

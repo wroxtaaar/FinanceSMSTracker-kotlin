@@ -63,10 +63,13 @@ object CardPaymentMatch {
         }
     }
 
+    private const val PAIR_MS = 15L * 60 * 1000
+
     /**
-     * True when this notice is the same payment the card already has as a credit: there is an existing credit and
-     * your bank accounts show no more debits of that amount than the card has credits. Equal payments made
-     * separately are told apart by their own bank debits.
+     * True when this notice is the same payment the card already has as a credit. Each bank debit of that amount
+     * (over three days) claims the card credit nearest to it within 15 minutes; if a debit close to this notice is
+     * left without a credit, this notice is a new payment. So two equal payments hours apart are told apart by
+     * their own debits, and a stray duplicate credit cannot make a later real payment look like a repeat.
      */
     fun isRepeatOfRecorded(
         sameAmount: List<Transaction>,
@@ -77,10 +80,22 @@ object CardPaymentMatch {
     ): Boolean {
         val credits = findAll(sameAmount, amountPaise, last4, aroundMs, bank = bank)
         if (credits.isEmpty()) return false
-        val debits = sameAmount.count {
-            it.transactionType == TransactionType.DEBIT && it.accountType == AccountType.BANK_ACCOUNT &&
-                abs(it.timestamp - aroundMs) <= WINDOW_MS
+        val unclaimed = credits.toMutableList()
+        val debits = sameAmount
+            .filter {
+                it.transactionType == TransactionType.DEBIT && it.accountType == AccountType.BANK_ACCOUNT &&
+                    abs(it.timestamp - aroundMs) <= WINDOW_MS
+            }
+            .sortedBy { it.timestamp }
+        for (debit in debits) {
+            val partner = unclaimed.filter { abs(it.timestamp - debit.timestamp) <= PAIR_MS }
+                .minByOrNull { abs(it.timestamp - debit.timestamp) }
+            if (partner != null) {
+                unclaimed.remove(partner)
+            } else if (abs(debit.timestamp - aroundMs) <= PAIR_MS) {
+                return false
+            }
         }
-        return debits <= credits.size
+        return true
     }
 }
