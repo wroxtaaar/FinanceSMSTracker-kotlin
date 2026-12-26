@@ -311,6 +311,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         resumeExpenseQueue()
         repairHistoryOnce()
+        fillMissingPayeesFromServer()
         catchUpMissedSms()
         com.example.financesmstracker.receiver.SmsInboxWatcher.start(this)
         com.example.financesmstracker.receiver.SmsInboxWatcher.scheduleBackup(this)

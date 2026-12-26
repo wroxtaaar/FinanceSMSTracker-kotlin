@@ -95,6 +95,24 @@ internal fun MainActivity.repairHistoryOnce() {
     }
 }
 
+/**
+ * Each time the app opens (at most every ten minutes): a row with no payee takes the one the server holds for it,
+ * e.g. a debit seen only as a bank notification that the e-mail later named.
+ */
+internal fun MainActivity.fillMissingPayeesFromServer() {
+    val now = System.currentTimeMillis()
+    if (now - localHistoryPrefs.getLong(KEY_PAYEE_FILL_AT, 0L) < 10 * 60_000L) return
+    oracleExecutor.execute {
+        val remote = FinanceSyncClient(this@fillMissingPayeesFromServer).fetchAllOracleTransactions().getOrNull()
+            ?: return@execute
+        localHistoryPrefs.edit().putLong(KEY_PAYEE_FILL_AT, now).apply()
+        val scheme = OracleIds.scheme(this@fillMissingPayeesFromServer)
+        if (repository.repairCardDetailsFromOracle(remote, scheme) > 0) runOnUiThread { loadTransactions() }
+    }
+}
+
+private const val KEY_PAYEE_FILL_AT = "payee_fill_at"
+
 // v2: the first repair was undone by the Gmail merge, which has since been fixed.
 private const val KEY_REPAIR_V1 = "repair_wrong_times_v3"
 
