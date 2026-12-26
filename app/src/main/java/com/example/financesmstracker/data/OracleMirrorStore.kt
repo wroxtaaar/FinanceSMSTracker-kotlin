@@ -114,14 +114,15 @@ internal class OracleMirrorStore(
         val byId = remote.associateBy { it.id }
         var fixed = 0
         queries.getAllTransactions().forEach { l ->
-            if (l.accountType != com.example.financesmstracker.parser.AccountType.CREDIT_CARD) return@forEach
+            val isCard = l.accountType == com.example.financesmstracker.parser.AccountType.CREDIT_CARD
+            if (!isCard && !l.merchantName.isNullOrBlank()) return@forEach // other accounts: only a missing payee is filled
             val r = byId[l.smsHash.removePrefix("oracle:gmail:").takeIf { l.smsHash.startsWith("oracle:gmail:") }]
                 ?: byId[scheme.transactionId(l.id)] ?: return@forEach
             if (r.amountMinor != l.amountPaise) return@forEach
             if (!l.transactionType.name.equals(r.transactionType, ignoreCase = true)) return@forEach
             val values = ContentValues()
             val last4 = r.accountLast4
-            if (!last4.isNullOrBlank() && last4 != l.accountLastFour) {
+            if (isCard && !last4.isNullOrBlank() && last4 != l.accountLastFour) {
                 values.put(FinanceDatabaseHelper.COLUMN_ACCOUNT_LAST_FOUR, last4)
             }
             val payee = r.merchantOrPayee
