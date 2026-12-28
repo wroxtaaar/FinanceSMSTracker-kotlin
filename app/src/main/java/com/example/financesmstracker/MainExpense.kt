@@ -359,6 +359,20 @@ internal fun MainActivity.setupExpenseButtons(dialogView: View, tx: Transaction,
 
     // The link we already know (from opening this screen) goes to the sheet, so it needs no second look-up.
     add.setOnClickListener { showAddToExpenseDialog(listOf(tx), onDone, latest) }
+    // Show the buttons at once from what this phone already knows; the server's answer then corrects them.
+    if (FinanceSyncClient(this).cachedExpenseOptions() != null) {
+        val linkedAlready = id in ExpenseLinkedCache.all(this)
+        if (linkedAlready || id in ExpenseMissingCache.all(this)) {
+            render(
+                ExpenseLink(
+                    configured = true, eligible = true, linked = linkedAlready, handled = false,
+                    description = null, groupId = null, payerId = null, together = 1,
+                    payment = tx.transactionType == TransactionType.CREDIT
+                )
+            )
+            latest = null // the real answer carries the details the sheet needs
+        }
+    }
     oracleExecutor.execute {
         val link = FinanceSyncClient(this@setupExpenseButtons).fetchExpenseLink(id).getOrNull()
         runOnUiThread { link?.let { render(it) } }
