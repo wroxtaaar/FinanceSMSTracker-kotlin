@@ -515,7 +515,7 @@ def eligible_rows(currency="INR", honor_other=True):
     with connection() as conn:
         out = {}
         for r, delta in _ledger_splitwise_entries(conn, currency, honor_left_out=False, honor_other=honor_other,
-                                                  honor_salary=honor_other, honor_cashback=honor_other):
+                                                  honor_salary=honor_other, honor_cashback=True):
             if delta > 0:
                 out[r["id"]] = {
                     "id": r["id"], "timestamp": int(r["timestamp"]), "amountMinor": int(r["amount_minor"]),
@@ -532,7 +532,7 @@ def payment_rows(currency="INR", honor_other=True):
     with connection() as conn:
         out = {}
         for r, delta in _ledger_splitwise_entries(conn, currency, honor_left_out=False, honor_other=honor_other,
-                                                  honor_salary=False, honor_cashback=honor_other):
+                                                  honor_salary=False, honor_cashback=True):
             if delta < 0:
                 out[r["id"]] = {
                     "id": r["id"], "timestamp": int(r["timestamp"]), "amountMinor": int(r["amount_minor"]),
@@ -811,7 +811,7 @@ def missing_ids(currency="INR"):
     if not out["configured"]:
         return out
     since_ms = track_from_ms(s["from"])
-    # Every spend and every credit counts here, including OTHER, salary and cashback: all of it normally goes to some group.
+    # Every spend and every credit counts here, including OTHER and salary (cashback never does): all of it normally goes to some group.
     rows = [r for r in {**eligible_rows(currency, honor_other=False), **payment_rows(currency, honor_other=False)}.values()
             if r["timestamp"] >= since_ms]
     with connection() as conn:
