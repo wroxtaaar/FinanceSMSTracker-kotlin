@@ -15,6 +15,12 @@ object ExpenseMissingLogic {
             .toSet()
     }
 
+    /** What the server never asks the phone to add (cashback and salary credits, anything marked Other). */
+    fun keptOutOfExpense(category: String?, transactionType: String): Boolean {
+        val c = category?.trim()?.uppercase().orEmpty()
+        return c == "OTHER" || (transactionType.equals("CREDIT", ignoreCase = true) && (c == "CASHBACK" || c == "SALARY"))
+    }
+
     private const val TWO_DAYS_MS = 2L * 24 * 60 * 60 * 1000
 
     /**

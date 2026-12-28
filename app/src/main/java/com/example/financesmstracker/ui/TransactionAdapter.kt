@@ -106,7 +106,8 @@ class TransactionAdapter(
         val fresh = ExpenseMissingLogic.newSinceAnswer(
             transactions.filter {
                 it.amountPaise > 0 && it.transactionType != com.example.financesmstracker.parser.TransactionType.UNKNOWN &&
-                    it.accountType != com.example.financesmstracker.parser.AccountType.UNKNOWN
+                    it.accountType != com.example.financesmstracker.parser.AccountType.UNKNOWN &&
+                    !ExpenseMissingLogic.keptOutOfExpense(it.category, it.transactionType.name)
             }.map { Triple(it.id, idOf(it), it.timestamp) },
             answeredAt, System.currentTimeMillis(), linked, pendingStates.keys
         )

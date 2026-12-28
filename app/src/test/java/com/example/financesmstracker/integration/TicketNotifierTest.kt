@@ -12,3 +12,14 @@ class TicketNotifierTest {
         assertTrue(body.startsWith("MAKEMYTRIP · card 1175"))
     }
 }
+
+class KeptOutOfExpenseTest {
+    @Test
+    fun cashbackAndSalaryCreditsAndOtherGetNoDot() {
+        assertTrue(ExpenseMissingLogic.keptOutOfExpense("Cashback", "CREDIT"))
+        assertTrue(ExpenseMissingLogic.keptOutOfExpense("SALARY", "CREDIT"))
+        assertTrue(ExpenseMissingLogic.keptOutOfExpense("Other", "DEBIT"))
+        org.junit.Assert.assertFalse(ExpenseMissingLogic.keptOutOfExpense("Cashback", "DEBIT"))
+        org.junit.Assert.assertFalse(ExpenseMissingLogic.keptOutOfExpense("Groceries", "CREDIT"))
+    }
+}
