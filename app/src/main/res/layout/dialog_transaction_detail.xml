@@ -293,6 +293,15 @@
             android:visibility="gone" />
 
         <Button
+            android:id="@+id/buttonNotShared"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Not shared (add to my balance)"
+            android:visibility="gone" />
+
+        <Button
             android:id="@+id/buttonExpenseHandled"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="match_parent"

@@ -311,6 +311,7 @@ internal fun MainActivity.setupExpenseButtons(dialogView: View, tx: Transaction,
     val skip = dialogView.findViewById<Button>(R.id.buttonExpenseHandled)
     val id = oracleIdOf(tx)
     var latest: ExpenseLink? = null
+    setupNotSharedButton(dialogView, tx, id, onDone)
 
     fun render(link: ExpenseLink) {
         latest = link
@@ -697,4 +698,39 @@ private fun MainActivity.styleSelectionBar(bar: View, count: TextView) {
     (bar.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.bottomMargin = dp(12)
     count.setTextColor(onSurface)
     count.textSize = 14f
+}
+
+
+/**
+ * Money received that is not for Splitwise (a cash deposit, income): sets the category to Other, which keeps it out
+ * of Splitwise, and removes its amber dot. The credit stays in bank cash, so the true balance goes up by it.
+ */
+private fun MainActivity.setupNotSharedButton(dialogView: View, tx: Transaction, oracleId: String, onDone: () -> Unit) {
+    val button = dialogView.findViewById<Button>(R.id.buttonNotShared)
+    if (tx.transactionType != TransactionType.CREDIT) return
+    button.visibility = View.VISIBLE
+    button.setOnClickListener {
+        button.isEnabled = false
+        repository.updateTransactionCategory(tx.id, "OTHER")
+        val updated = repository.getTransactionById(tx.id)
+        val finish = {
+            oracleExecutor.execute {
+                val client = FinanceSyncClient(this)
+                client.markExpenseHandled(oracleId, true)
+                runOnUiThread {
+                    loadOracleSummary()
+                    refreshExpenseMissing()
+                    loadTransactions()
+                    onDone()
+                    showSnack("Not shared: it now adds to your balance")
+                }
+            }
+            Unit
+        }
+        if (updated != null) {
+            FinanceSyncBridge.enqueueCategoryUpdate(this, updated) { _ -> finish() }
+        } else {
+            finish()
+        }
+    }
 }
