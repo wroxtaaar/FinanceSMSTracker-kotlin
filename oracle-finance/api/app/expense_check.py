@@ -527,11 +527,12 @@ def eligible_rows(currency="INR", honor_other=True):
 
 
 def payment_rows(currency="INR", honor_other=True):
-    """Canonical ledger rows that lower Splitwise (money received, e.g. a card bill someone else paid)."""
+    """Canonical ledger rows that lower Splitwise (money received, e.g. a card bill someone else paid).
+    A salary credit is listed too, so it gets its amber dot: the person decides whether it goes to Expense."""
     with connection() as conn:
         out = {}
         for r, delta in _ledger_splitwise_entries(conn, currency, honor_left_out=False, honor_other=honor_other,
-                                                  honor_salary=honor_other, honor_cashback=honor_other):
+                                                  honor_salary=False, honor_cashback=honor_other):
             if delta < 0:
                 out[r["id"]] = {
                     "id": r["id"], "timestamp": int(r["timestamp"]), "amountMinor": int(r["amount_minor"]),
@@ -559,8 +560,8 @@ def _why_not_eligible(row):
         return "Counted as a move between your own accounts"
     if is_provisional_row(row):
         return "Waiting for its account details"
-    if category in ("SALARY", "CASHBACK") and str(row["type"] or "").upper() == "CREDIT":
-        return "Kept out of Expense because it is " + category.lower()
+    if category == "CASHBACK" and str(row["type"] or "").upper() == "CREDIT":
+        return "Kept out of Expense because it is cashback"
     if category == "OTHER":
         return "Kept out of Expense because its category is Other"
     with connection() as conn:

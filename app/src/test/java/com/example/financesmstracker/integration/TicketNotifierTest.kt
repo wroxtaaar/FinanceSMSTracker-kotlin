@@ -15,9 +15,9 @@ class TicketNotifierTest {
 
 class KeptOutOfExpenseTest {
     @Test
-    fun cashbackAndSalaryCreditsAndOtherGetNoDot() {
+    fun cashbackCreditsAndOtherGetNoDotButSalaryDoes() {
         assertTrue(ExpenseMissingLogic.keptOutOfExpense("Cashback", "CREDIT"))
-        assertTrue(ExpenseMissingLogic.keptOutOfExpense("SALARY", "CREDIT"))
+        org.junit.Assert.assertFalse(ExpenseMissingLogic.keptOutOfExpense("SALARY", "CREDIT"))
         assertTrue(ExpenseMissingLogic.keptOutOfExpense("Other", "DEBIT"))
         org.junit.Assert.assertFalse(ExpenseMissingLogic.keptOutOfExpense("Cashback", "DEBIT"))
         org.junit.Assert.assertFalse(ExpenseMissingLogic.keptOutOfExpense("Groceries", "CREDIT"))
